@@ -1,6 +1,6 @@
-# Agent Harness
+# platform-guardrails-aws
 
-A framework-free, spec-driven repository template for AI coding agents (`agy` / Gemini CLI and Claude Code) with deterministic, fail-closed verification gates.
+AWS platform guardrails infrastructure (Terraform, IAM/OIDC federation, and policy-as-code checks), built on a spec-driven agent harness with deterministic, fail-closed verification gates.
 
 ## Repository Structure
 
@@ -28,7 +28,7 @@ A framework-free, spec-driven repository template for AI coding agents (`agy` / 
 │       └── ADR-0001-harness.md
 ├── scripts/
 │   └── verify.py                    # Single-command deterministic verification gate
-├── infra/                           # Terraform environments & modules
+├── infra/                           # Terraform environments (envs/) & reusable modules (modules/)
 └── tests/                           # Automated test suite (pytest)
 ```
 
@@ -38,18 +38,17 @@ A framework-free, spec-driven repository template for AI coding agents (`agy` / 
 * **Plan Before Edit (`specs/`):** Write or update a delta spec in `specs/changes/<slug>.md` with target files, invariants, and teardown/rollback steps before modifying code.
 * **Append-Only Decisions (`docs/adr/`):** Log architectural choices in `docs/adr/INDEX.md` before implementation. Accepted ADRs are immutable; supersede rather than overwrite.
 * **Progressive Disclosure (`skills/`):** Keep domain-specific rules (such as `skills/terraform-guardrails/SKILL.md`) out of the root prompt until a task matches.
-* **Fail-Closed Gates (`scripts/verify.py` + hooks):** Block destructive commands (`terraform apply -auto-approve`, static IAM key creation) pre-execution and run secret scans, ADR checks, `terraform fmt`/`validate`, `checkov`, and `pytest` automatically after edits and in CI.
+* **Fail-Closed Gates (`scripts/verify.py` + hooks):** Block destructive commands (`terraform apply -auto-approve`, `terraform destroy -auto-approve`, static IAM key creation) pre-execution and run secret scans, config validation, ADR checks, `terraform fmt`/`validate`, `checkov`, and `pytest` automatically after edits and in CI.
 
-## Bootstrapping a New Project
+## Local Workflow
 
-Create a new repository from this GitHub template and run the local verification gate:
+1. Write or update the active plan in `specs/changes/<slug>.md`.
+2. Record any architectural decision in `docs/adr/` and register it in `docs/adr/INDEX.md`.
+3. Implement infrastructure under `infra/envs/<env>/` and `infra/modules/<name>/` with tests in `tests/`.
+4. Run the verification gate before committing:
 
 ```bash
-gh repo create <new-repo-name> --template <your-username>/agent-harness --private --clone
-cd <new-repo-name>
 python3 scripts/verify.py
 ```
 
-## Verification Gate
-
-Run `python3 scripts/verify.py` locally at any time. Gates execute cheapest-first and skip optional toolchains (`infra/`, `tests/`) until files exist in those directories.
+Gates execute cheapest-first and skip optional toolchains (`infra/`, `tests/`) until matching files exist in those directories.
