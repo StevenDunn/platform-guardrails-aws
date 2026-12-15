@@ -16,3 +16,30 @@ variable "existing_oidc_provider_arn" {
 }
 
 variable "tags" {}
+
+variable "github_org" {
+  description = "GitHub organization or username owning the repository."
+  type        = string
+}
+
+variable "github_repo" {
+  description = "GitHub repository name allowed to assume this role."
+  type        = string
+}
+
+variable "allowed_subs" {
+  description = "Explicit list of OIDC 'sub' claims permitted to assume the role. Defaults to main branch and pull_request events for the target repo."
+  type        = list(string)
+  default     = []
+}
+
+locals {
+  default_subs = [
+    "repo:${var.github_org}/${var.github_repo}:ref:refs/heads/main",
+    "repo:${var.github_org}/${var.github_repo}:pull_request"
+  ]
+
+  effective_subs = length(var.allowed_subs) > 0 ? var.allowed_subs : local.default_subs
+
+  oidc_provider_arn = var.create_oidc_provider ? aws_iam_openid_connect_provider.github[0].arn : var.existing_oidc_provider_arn
+}

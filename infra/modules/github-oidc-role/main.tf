@@ -7,3 +7,28 @@ resource "aws_iam_openid_connect_provider" "github" {
 
   tags = var.tags
 }
+
+data "aws_iam_policy_document" "github_assume_role" {
+  statement {
+    sid     = "GitHubActionsOIDCAssumeRole"
+    effect  = "Allow"
+    actions = ["sts:AssumeRoleWithWebIdentity"]
+
+    principals {
+      type        = "Federated"
+      identifiers = [local.oidc_provider_arn]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:aud"
+      values   = ["sts.amazonaws.com"]
+    }
+
+    condition {
+      test     = "StringLike"
+      variable = "token.actions.githubusercontent.com:sub"
+      values   = local.effective_subs
+    }
+  }
+}
