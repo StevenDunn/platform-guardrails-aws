@@ -64,3 +64,15 @@ variable "max_session_duration" {
     error_message = "max_session_duration must be between 3600 and 43200 seconds."
   }
 }
+
+variable "policy_arns" {
+  description = "List of IAM managed policy ARNs to attach to the role."
+  type        = list(string)
+  default     = []
+}
+
+variable "inline_policy_json" {
+  description = "Optional least-privelege inline IAM policy JSON document to attach to the role."
+  type        = string
+  default     = ""
+}

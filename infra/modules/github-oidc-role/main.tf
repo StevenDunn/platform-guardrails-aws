@@ -40,3 +40,18 @@ resource "aws_iam_role" "this" {
 
   tags = var.tags
 }
+
+resource "aws_iam_role_policy_attachment" "managed" {
+  for_each = toset(var.policy_arns)
+
+  role       = aws_iam_role.this.name
+  policy_arn = each.value
+}
+
+resource "aws_iam_role_policy" "inline" {
+  count = length(var.inline_policy_json) > 0 ? 1 : 0
+
+  name   = "${var.role_name}-inline"
+  role   = aws_iam_role.this.id
+  policy = var.inline_policy_json
+}
