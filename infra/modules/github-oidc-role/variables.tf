@@ -1,7 +1,7 @@
 variable "create_oidc_provider" {
   description = "Whether to create the AWS IAM OIDC provider for GitHub Actions. Set false if one already exists in the AWS account."
-  type = bool
-  default = true
+  type        = bool
+  default     = true
 }
 
 variable "existing_oidc_provider_arn" {
@@ -14,3 +14,5 @@ variable "existing_oidc_provider_arn" {
     error_message = "existing_oidc_provider_arn must be provided when create_oidc_provider is false."
   }
 }
+
+variable "tags" {}
