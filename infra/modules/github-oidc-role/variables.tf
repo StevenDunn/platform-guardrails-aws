@@ -43,3 +43,24 @@ locals {
 
   oidc_provider_arn = var.create_oidc_provider ? aws_iam_openid_connect_provider.github[0].arn : var.existing_oidc_provider_arn
 }
+
+variable "role_name" {
+  description = "Name of the IAM role assumed by GitHub Actions workflows."
+  type        = string
+
+  validation {
+    condition     = length(var.role_name) > 0 && length(var.role_name) <= 64
+    error_message = "role_name must be between 1 and 64 characters."
+  }
+}
+
+variable "max_session_duration" {
+  description = "Maximum session duration in seconds for the IAM role (3600 to 43200)."
+  type        = number
+  default     = 3600
+
+  validation {
+    condition     = var.max_session_duration > 3600 && var.max_session_duration <= 43200
+    error_message = "max_session_duration must be between 3600 and 43200 seconds."
+  }
+}
