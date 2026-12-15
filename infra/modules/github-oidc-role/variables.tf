@@ -13,3 +13,4 @@ variable "existing_oidc_provider_arn" {
     condition     = var.create_oidc_provider || length(var.existing_oidc_provider_arn) > 0
     error_message = "existing_oidc_provider_arn must be provided when create_oidc_provider is false."
   }
+}
