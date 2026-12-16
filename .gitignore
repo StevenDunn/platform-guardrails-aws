@@ -1,3 +1,8 @@
+<<<<<<< HEAD
+# terraform
+terraform.lock.hcl
+.terraform/*
+=======
 # Local .terraform directories (at any depth)
 **/.terraform/
 
@@ -32,3 +37,4 @@ terraform.rc
 # Ignore provider lock files inside reusable modules
 # (Root environments under infra/envs/ should commit .terraform.lock.hcl)
 infra/modules/**/.terraform.lock.hcl
+>>>>>>> main
