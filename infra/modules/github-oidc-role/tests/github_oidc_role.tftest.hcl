@@ -1,4 +1,11 @@
 mock_provider "aws" {
+  mock_resource "aws_iam_openid_connect_provider" {
+    defaults = {
+      arn = "arn:aws:iam::000000000000:oidc-provider/token.actions.githubusercontent.com"
+      id  = "arn:aws:iam::000000000000:oidc-provider/token.actions.githubusercontent.com"
+    }
+  }
+
   mock_data "aws_iam_policy_document" {
     defaults = {
       json = "{\"Version\":\"2012-10-17\",\"Statement\":[]}"
@@ -26,7 +33,7 @@ run "classic_default_subs" {
   }
 
   assert {
-    condition     = output.allowed_subs == ["repo:acme/demo-repo:ref:refs/heads/main", "repo:acme/demo-repo:pull_request"]
+    condition     = tolist(output.allowed_subs) == tolist(["repo:acme/demo-repo:ref:refs/heads/main", "repo:acme/demo-repo:pull_request"])
     error_message = "Expected classic default subject claims when org/repo IDs are omitted."
   }
 
@@ -45,7 +52,7 @@ run "immutable_default_subs" {
   }
 
   assert {
-    condition     = output.allowed_subs == ["repo:acme@12345/demo-repo@67890:ref:refs/heads/main", "repo:acme@12345/demo-repo@67890:pull_request"]
+    condition     = tolist(output.allowed_subs) == tolist(["repo:acme@12345/demo-repo@67890:ref:refs/heads/main", "repo:acme@12345/demo-repo@67890:pull_request"])
     error_message = "Expected immutable subject claims when github_org_id and github_repo_id are provided."
   }
 }
@@ -81,7 +88,7 @@ run "custom_scoped_allowed_subs_and_policies" {
   }
 
   assert {
-    condition     = output.allowed_subs == ["repo:acme@12345/demo-repo@67890:ref:refs/heads/release/*"]
+    condition     = tolist(output.allowed_subs) == tolist(["repo:acme@12345/demo-repo@67890:ref:refs/heads/release/*"])
     error_message = "Expected narrow release prefix sub claim to be accepted."
   }
 
