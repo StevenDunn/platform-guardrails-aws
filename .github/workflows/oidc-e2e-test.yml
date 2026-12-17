@@ -1,0 +1,21 @@
+name: OIDC Role E2E Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write # Required for GitHub OIDC JWT minting and sts:AssumeRoleWithWebIdentity
+  contents: read
+
+jobs:
+  verify-oidc:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Configure AWS credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@v6.3.2
+        with:
+          role-to-assume: ${{ vars.AWS_OIDC_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Verify assumed STS identity
+        run: aws sts get-caller-identity
