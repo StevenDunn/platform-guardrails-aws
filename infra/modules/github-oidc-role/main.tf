@@ -1,7 +1,10 @@
 locals {
+  use_immutable_sub = var.github_org_id != "" && var.github_repo_id != ""
+  repo_sub_prefix   = local.use_immutable_sub ? "repo:${var.github_org}@${var.github_org_id}/${var.github_repo}@${var.github_repo_id}:" : "repo:${var.github_org}/${var.github_repo}:"
+
   default_subs = [
-    "repo:${var.github_org}/${var.github_repo}:ref:refs/heads/main",
-    "repo:${var.github_org}/${var.github_repo}:pull_request"
+    "${local.repo_sub_prefix}ref:refs/heads/main",
+    "${local.repo_sub_prefix}pull_request"
   ]
 
   effective_subs = length(var.allowed_subs) > 0 ? var.allowed_subs : local.default_subs

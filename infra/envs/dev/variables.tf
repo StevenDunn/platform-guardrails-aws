@@ -19,9 +19,21 @@ variable "github_org" {
   type        = string
 }
 
+variable "github_org_id" {
+  description = "Optional numeric GitHub organization or user ID for immutable OIDC subject claims"
+  type        = string
+  default     = null
+}
+
 variable "github_repo" {
   description = "GitHub repository name"
   type        = string
+}
+
+variable "github_repo_id" {
+  description = "Optional numeric GitHub repository ID for immutable OIDC subject claims"
+  type        = string
+  default     = null
 }
 
 variable "allowed_subs" {
