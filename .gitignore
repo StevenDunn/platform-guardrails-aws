@@ -33,6 +33,7 @@ terraform.rc
 # (Root environments under infra/envs/ should commit .terraform.lock.hcl)
 infra/modules/**/.terraform.lock.hcl
 
-# Python bytecode
+# Python bytecode & test cache
 __pycache__/
 *.pyc
+.pytest_cache/

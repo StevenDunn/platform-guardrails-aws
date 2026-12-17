@@ -1,0 +1,23 @@
+# Copy to terraform.tfvars (gitignored) and replace placeholder values before running terraform plan/apply.
+
+aws_region           = "us-east-1"
+create_oidc_provider = true
+# existing_oidc_provider_arn = "arn:aws:iam::<account-id>:oidc-provider/token.actions.githubusercontent.com"
+
+github_org  = "<github-org-or-username>"
+github_repo = "platform-guardrails-aws"
+
+# Required when GitHub immutable OIDC subject claims (use_immutable_subject = true) are enabled:
+# Query via: gh api repos/<org>/<repo>/actions/oidc/customization/sub
+github_org_id  = "<numeric-github-owner-id>"
+github_repo_id = "<numeric-github-repo-id>"
+
+role_name = "github-actions-platform-guardrails-dev"
+
+# Optional overrides:
+# max_session_duration = 3600
+# allowed_subs         = []
+# policy_arns          = []
+# inline_policy_json   = ""
+# owner                = "platform-engineering"
+# tags                 = {}
