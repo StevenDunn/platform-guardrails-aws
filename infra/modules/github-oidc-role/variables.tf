@@ -28,9 +28,38 @@ variable "github_org" {
   type        = string
 }
 
+variable "github_org_id" {
+  description = "Optional numeric GitHub organization or user ID for immutable OIDC subject claims (repo:<org>@<org_id>/<repo>@<repo_id>)."
+  type        = string
+  default     = ""
+  nullable    = false
+
+  validation {
+    condition     = var.github_org_id == "" || can(regex("^[0-9]+$", var.github_org_id))
+    error_message = "github_org_id must be empty or a numeric GitHub owner ID."
+  }
+}
+
 variable "github_repo" {
   description = "GitHub repository name allowed to assume this role."
   type        = string
+}
+
+variable "github_repo_id" {
+  description = "Optional numeric GitHub repository ID for immutable OIDC subject claims. Must be set together with github_org_id."
+  type        = string
+  default     = ""
+  nullable    = false
+
+  validation {
+    condition     = (var.github_org_id == "") == (var.github_repo_id == "")
+    error_message = "github_org_id and github_repo_id must either both be set or both be empty."
+  }
+
+  validation {
+    condition     = var.github_repo_id == "" || can(regex("^[0-9]+$", var.github_repo_id))
+    error_message = "github_repo_id must be empty or a numeric GitHub repository ID."
+  }
 }
 
 variable "allowed_subs" {
@@ -42,12 +71,12 @@ variable "allowed_subs" {
   validation {
     condition = alltrue([
       for sub in var.allowed_subs :
-      startswith(sub, "repo:${var.github_org}/${var.github_repo}:") &&
-      length(trimprefix(sub, "repo:${var.github_org}/${var.github_repo}:")) > 0 &&
+      startswith(sub, local.repo_sub_prefix) &&
+      length(trimprefix(sub, local.repo_sub_prefix)) > 0 &&
       !endswith(sub, ":*") &&
       !strcontains(sub, "**")
     ])
-    error_message = "Each allowed_subs entry must be scoped to 'repo:<github_org>/<github_repo>:<claim>' and must not end with a bare wildcard (':*')."
+    error_message = "Each allowed_subs entry must start with the target repository prefix (classic or immutable) and must not end with a bare wildcard (':*')."
   }
 }
 
