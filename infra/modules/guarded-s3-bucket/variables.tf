@@ -8,3 +8,9 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+variable "enable_versioning" {
+  description = "Bool to enable/disable bucket versioning"
+  type        = bool
+  default     = true
+}
