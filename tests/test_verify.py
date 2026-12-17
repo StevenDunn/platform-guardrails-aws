@@ -1,0 +1,71 @@
+"""Unit tests for the deterministic fail-closed verification gate (scripts/verify.py)."""
+
+import importlib.util
+from pathlib import Path
+
+import pytest
+
+_VERIFY_PATH = Path(__file__).resolve().parent.parent / "scripts" / "verify.py"
+_SPEC = importlib.util.spec_from_file_location("verify", _VERIFY_PATH)
+assert _SPEC is not None and _SPEC.loader is not None
+verify = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(verify)
+
+
+def test_scan_secrets_passes_on_clean_tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "main.tf").write_text('resource "aws_iam_role" "this" {}\n', encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+
+    assert verify.scan_secrets() == []
+
+
+def test_scan_secrets_flags_access_key_id(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    synthetic_key = "AKIA" + "0" * 16
+    (tmp_path / "leak.txt").write_text(f"key = {synthetic_key}\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+
+    hits = verify.scan_secrets()
+    assert len(hits) == 1
+    assert "leak.txt:1" in hits[0]
+
+
+def test_scan_secrets_flags_secret_access_key_assignment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    synthetic_line = "aws_secret_" + "access_key = 'synthetic-not-real'\n"
+    (tmp_path / "leak.tfvars").write_text(synthetic_line, encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+
+    hits = verify.scan_secrets()
+    assert len(hits) == 1
+    assert "leak.tfvars:1" in hits[0]
+
+
+def test_scan_secrets_skips_ignored_directories(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    synthetic_key = "AKIA" + "9" * 16
+    for skip_dir in (".git", ".terraform", "__pycache__", ".venv"):
+        d = tmp_path / skip_dir
+        d.mkdir()
+        (d / "ignored.txt").write_text(synthetic_key, encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+
+    assert verify.scan_secrets() == []
+
+
+def test_validate_json_configs_passes_valid_repo_configs() -> None:
+    assert verify.validate_json_configs() == []
+
+
+def test_validate_json_configs_flags_malformed_json(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gemini_dir = tmp_path / ".gemini"
+    gemini_dir.mkdir()
+    (gemini_dir / "hooks.json").write_text('i{"hooks": {}}\n', encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+
+    errors = verify.validate_json_configs()
+    assert len(errors) == 1
+    assert ".gemini/hooks.json" in errors[0]
