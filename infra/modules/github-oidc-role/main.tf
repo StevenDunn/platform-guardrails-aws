@@ -1,0 +1,68 @@
+locals {
+  default_subs = [
+    "repo:${var.github_org}/${var.github_repo}:ref:refs/heads/main",
+    "repo:${var.github_org}/${var.github_repo}:pull_request"
+  ]
+
+  effective_subs = length(var.allowed_subs) > 0 ? var.allowed_subs : local.default_subs
+
+  oidc_provider_arn = var.create_oidc_provider ? aws_iam_openid_connect_provider.github[0].arn : var.existing_oidc_provider_arn
+}
+
+resource "aws_iam_openid_connect_provider" "github" {
+  count = var.create_oidc_provider ? 1 : 0
+
+  url             = "https://token.actions.githubusercontent.com"
+  client_id_list  = ["sts.amazonaws.com"]
+  thumbprint_list = ["6938fd4d98bab03faadb97b34396831e3780aea1", "1c58a3a8518e8759bf075b76b750d4f2df264fcd"]
+
+  tags = var.tags
+}
+
+data "aws_iam_policy_document" "github_assume_role" {
+  statement {
+    sid     = "GitHubActionsOIDCAssumeRole"
+    effect  = "Allow"
+    actions = ["sts:AssumeRoleWithWebIdentity"]
+
+    principals {
+      type        = "Federated"
+      identifiers = [local.oidc_provider_arn]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:aud"
+      values   = ["sts.amazonaws.com"]
+    }
+
+    condition {
+      test     = "StringLike"
+      variable = "token.actions.githubusercontent.com:sub"
+      values   = local.effective_subs
+    }
+  }
+}
+
+resource "aws_iam_role" "this" {
+  name                 = var.role_name
+  assume_role_policy   = data.aws_iam_policy_document.github_assume_role.json
+  max_session_duration = var.max_session_duration
+
+  tags = var.tags
+}
+
+resource "aws_iam_role_policy_attachment" "managed" {
+  for_each = toset(var.policy_arns)
+
+  role       = aws_iam_role.this.name
+  policy_arn = each.value
+}
+
+resource "aws_iam_role_policy" "inline" {
+  count = length(var.inline_policy_json) > 0 ? 1 : 0
+
+  name   = "${var.role_name}-inline"
+  role   = aws_iam_role.this.id
+  policy = var.inline_policy_json
+}
