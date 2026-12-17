@@ -26,6 +26,13 @@ variable "enable_versioning" {
   nullable    = false
 }
 
+variable "force_destroy" {
+  description = "Whether all objects should be deleted from the bucket when destroying it. Defaults to false to prevent accidental data loss."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
 variable "kms_key_arn" {
   description = "Optional customer-managed KMS key ARN for SSE-KMS encryption. Uses the AWS-managed aws/s3 key when empty."
   type        = string

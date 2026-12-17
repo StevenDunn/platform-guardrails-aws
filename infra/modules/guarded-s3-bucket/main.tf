@@ -2,8 +2,9 @@ resource "aws_s3_bucket" "this" {
   #checkov:skip=CKV_AWS_144:Single-region baseline and state buckets do not require cross-region replication (ADR-0003).
   #checkov:skip=CKV2_AWS_62:Event notifications are not required for baseline and state buckets (ADR-0003).
   #checkov:skip=CKV_AWS_18:Server access logging is optional via logging_target_bucket to avoid circular logging on log target buckets (ADR-0003).
-  bucket = var.bucket_name
-  tags   = var.tags
+  bucket        = var.bucket_name
+  force_destroy = var.force_destroy
+  tags          = var.tags
 }
 
 resource "aws_s3_bucket_ownership_controls" "this" {
