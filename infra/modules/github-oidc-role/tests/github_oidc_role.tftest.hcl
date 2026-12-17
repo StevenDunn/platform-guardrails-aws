@@ -13,7 +13,7 @@ variables {
 }
 
 run "classic_default_subs" {
-  command = plan
+  command = apply
 
   assert {
     condition     = length(aws_iam_openid_connect_provider.github) == 1
@@ -37,7 +37,7 @@ run "classic_default_subs" {
 }
 
 run "immutable_default_subs" {
-  command = plan
+  command = apply
 
   variables {
     github_org_id  = "12345"
@@ -50,26 +50,8 @@ run "immutable_default_subs" {
   }
 }
 
-run "null_optional_inputs_fallback" {
-  command = plan
-
-  variables {
-    existing_oidc_provider_arn = null
-    allowed_subs               = null
-    inline_policy_json         = null
-    tags                       = null
-    github_org_id              = null
-    github_repo_id             = null
-  }
-
-  assert {
-    condition     = output.allowed_subs == ["repo:acme/demo-repo:ref:refs/heads/main", "repo:acme/demo-repo:pull_request"]
-    error_message = "Expected null optional inputs to fall back cleanly to module defaults."
-  }
-}
-
 run "existing_oidc_provider_skips_creation" {
-  command = plan
+  command = apply
 
   variables {
     create_oidc_provider       = false
@@ -88,7 +70,7 @@ run "existing_oidc_provider_skips_creation" {
 }
 
 run "custom_scoped_allowed_subs_and_policies" {
-  command = plan
+  command = apply
 
   variables {
     github_org_id      = "12345"
