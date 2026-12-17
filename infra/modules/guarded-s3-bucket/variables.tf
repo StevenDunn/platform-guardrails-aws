@@ -14,3 +14,9 @@ variable "enable_versioning" {
   type        = bool
   default     = true
 }
+
+variable "kms_key_arn" {
+  description = "ARN for the KMS key"
+  type        = string
+  default     = ""
+}
