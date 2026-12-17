@@ -1,0 +1,5 @@
+# Copy to backend.tfbackend (gitignored) and replace placeholder values, then run:
+#   terraform -chdir=infra/envs/dev init -backend-config=backend.tfbackend -migrate-state
+
+bucket = "<globally-unique-tfstate-bucket-name>"
+region = "us-east-1"

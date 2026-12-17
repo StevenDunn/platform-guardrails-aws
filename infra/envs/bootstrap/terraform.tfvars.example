@@ -1,0 +1,10 @@
+# Copy to terraform.tfvars (gitignored) and replace placeholder values before running terraform plan/apply.
+
+aws_region        = "us-east-1"
+state_bucket_name = "<globally-unique-tfstate-bucket-name>"
+
+# Optional overrides:
+# kms_key_arn                        = "arn:aws:kms:us-east-1:<account-id>:key/<key-id>"
+# noncurrent_version_expiration_days = 90
+# owner                              = "platform-engineering"
+# tags                               = {}
