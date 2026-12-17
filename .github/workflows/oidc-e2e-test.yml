@@ -10,6 +10,7 @@ permissions:
 jobs:
   verify-oidc:
     runs-on: ubuntu-latest
+    environment: dev
     steps:
       - name: Configure AWS credentials via OIDC
         uses: aws-actions/configure-aws-credentials@v6.3.2
