@@ -1,14 +1,11 @@
 terraform {
   required_version = "~> 1.10"
 
-  # Step 2 (after initial bucket creation): uncomment the backend block below
-  # and run `terraform init -backend-config=backend.tfbackend -migrate-state`.
-  #
-  # backend "s3" {
-  #   key          = "bootstrap/terraform.tfstate"
-  #   encrypt      = true
-  #   use_lockfile = true
-  # }
+  backend "s3" {
+    key          = "bootstrap/terraform.tfstate"
+    encrypt      = true
+    use_lockfile = true
+  }
 
   required_providers {
     aws = {

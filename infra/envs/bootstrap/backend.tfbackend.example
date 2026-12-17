@@ -1,5 +1,4 @@
-# Copy to backend.tfbackend (gitignored) after Step 1 creates the state bucket,
-# then uncomment the backend "s3" block in versions.tf and run:
+# Copy to backend.tfbackend (gitignored) and replace placeholder values, then run:
 #   terraform -chdir=infra/envs/bootstrap init -backend-config=backend.tfbackend -migrate-state
 
 bucket = "<globally-unique-tfstate-bucket-name>"
