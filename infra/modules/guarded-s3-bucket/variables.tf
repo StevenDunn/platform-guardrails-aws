@@ -32,3 +32,15 @@ variable "noncurrent_version_expiration_days" {
   type        = number
   default     = 3
 }
+
+variable "logging_target_bucket" {
+  description = "Target bucket for logging"
+  type        = string
+  default     = ""
+}
+
+variable "logging_target_prefix" {
+  description = "Logging target prefix"
+  type        = string
+  default     = ""
+}

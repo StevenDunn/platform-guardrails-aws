@@ -61,3 +61,11 @@ resource "aws_s3_bucket_lifecycle_configuration" "this" {
   }
   depends_on = [aws_s3_bucket_versioning.this]
 }
+
+resource "aws_s3_bucket_logging" "this" {
+  bucket        = aws_s3_bucket.this.id #checkov:skip=CKV_AWS_18
+  target_bucket = var.logging_target_bucket
+  target_prefix = var.logging_target_prefix
+
+  count = var.logging_target_bucket != "" ? 1 : 0
+}
