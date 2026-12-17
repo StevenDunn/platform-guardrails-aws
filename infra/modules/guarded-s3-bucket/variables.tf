@@ -44,3 +44,9 @@ variable "logging_target_prefix" {
   type        = string
   default     = ""
 }
+
+variable "additional_policy_json" {
+  description = "Additional policy JSON"
+  type        = string
+  default     = ""
+}
