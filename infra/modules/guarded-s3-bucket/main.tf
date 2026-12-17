@@ -2,6 +2,7 @@ resource "aws_s3_bucket" "this" {
   #checkov:skip=CKV_AWS_144:Single-region baseline and state buckets do not require cross-region replication (ADR-0003).
   #checkov:skip=CKV2_AWS_62:Event notifications are not required for baseline and state buckets (ADR-0003).
   #checkov:skip=CKV_AWS_18:Server access logging is optional via logging_target_bucket to avoid circular logging on log target buckets (ADR-0003).
+
   bucket        = var.bucket_name
   force_destroy = var.force_destroy
   tags          = var.tags
@@ -26,6 +27,7 @@ resource "aws_s3_bucket_public_access_block" "this" {
 
 resource "aws_s3_bucket_versioning" "this" {
   bucket = aws_s3_bucket.this.id
+
   versioning_configuration {
     status = var.enable_versioning ? "Enabled" : "Suspended"
   }
@@ -33,11 +35,13 @@ resource "aws_s3_bucket_versioning" "this" {
 
 resource "aws_s3_bucket_server_side_encryption_configuration" "this" {
   bucket = aws_s3_bucket.this.id
+
   rule {
     apply_server_side_encryption_by_default {
       kms_master_key_id = var.kms_key_arn != "" ? var.kms_key_arn : null
       sse_algorithm     = "aws:kms"
     }
+
     bucket_key_enabled = true
   }
 }
@@ -63,15 +67,16 @@ resource "aws_s3_bucket_lifecycle_configuration" "this" {
       }
     }
   }
+
   depends_on = [aws_s3_bucket_versioning.this]
 }
 
 resource "aws_s3_bucket_logging" "this" {
+  count = var.logging_target_bucket != "" ? 1 : 0
+
   bucket        = aws_s3_bucket.this.id
   target_bucket = var.logging_target_bucket
   target_prefix = var.logging_target_prefix
-
-  count = var.logging_target_bucket != "" ? 1 : 0
 }
 
 data "aws_iam_policy_document" "tls_only" {

@@ -74,6 +74,11 @@ variable "logging_target_bucket" {
   type        = string
   default     = ""
   nullable    = false
+
+  validation {
+    condition     = var.logging_target_bucket == "" || var.logging_target_bucket != var.bucket_name
+    error_message = "logging_target_bucket must not equal bucket_name to prevent circular S3 access logging."
+  }
 }
 
 variable "logging_target_prefix" {
@@ -88,4 +93,9 @@ variable "additional_policy_json" {
   type        = string
   default     = ""
   nullable    = false
+
+  validation {
+    condition     = var.additional_policy_json == "" || can(jsondecode(var.additional_policy_json))
+    error_message = "additional_policy_json must be empty or a valid JSON policy document."
+  }
 }
