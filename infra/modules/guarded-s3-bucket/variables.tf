@@ -20,3 +20,15 @@ variable "kms_key_arn" {
   type        = string
   default     = ""
 }
+
+variable "abort_incomplete_multipart_upload_days" {
+  description = "Number of days until incomplete multipart upload aborts"
+  type        = number
+  default     = 3
+}
+
+variable "noncurrent_version_expiration_days" {
+  description = "Number of permissable non-current expiration days"
+  type        = number
+  default     = 3
+}
