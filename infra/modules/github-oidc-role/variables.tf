@@ -8,6 +8,7 @@ variable "existing_oidc_provider_arn" {
   description = "ARN of an existing GitHub OIDC provider in the AWS account when create_oidc_provider is false."
   type        = string
   default     = ""
+  nullable    = false
 
   validation {
     condition     = var.create_oidc_provider || length(var.existing_oidc_provider_arn) > 0
@@ -15,7 +16,12 @@ variable "existing_oidc_provider_arn" {
   }
 }
 
-variable "tags" {}
+variable "tags" {
+  description = "Additional tags to apply to resources created by this module."
+  type        = map(string)
+  default     = {}
+  nullable    = false
+}
 
 variable "github_org" {
   description = "GitHub organization or username owning the repository."
@@ -31,17 +37,18 @@ variable "allowed_subs" {
   description = "Explicit list of OIDC 'sub' claims permitted to assume the role. Defaults to main branch and pull_request events for the target repo."
   type        = list(string)
   default     = []
-}
+  nullable    = false
 
-locals {
-  default_subs = [
-    "repo:${var.github_org}/${var.github_repo}:ref:refs/heads/main",
-    "repo:${var.github_org}/${var.github_repo}:pull_request"
-  ]
-
-  effective_subs = length(var.allowed_subs) > 0 ? var.allowed_subs : local.default_subs
-
-  oidc_provider_arn = var.create_oidc_provider ? aws_iam_openid_connect_provider.github[0].arn : var.existing_oidc_provider_arn
+  validation {
+    condition = alltrue([
+      for sub in var.allowed_subs :
+      startswith(sub, "repo:${var.github_org}/${var.github_repo}:") &&
+      length(trimprefix(sub, "repo:${var.github_org}/${var.github_repo}:")) > 0 &&
+      !endswith(sub, ":*") &&
+      !strcontains(sub, "**")
+    ])
+    error_message = "Each allowed_subs entry must be scoped to 'repo:<github_org>/<github_repo>:<claim>' and must not end with a bare wildcard (':*')."
+  }
 }
 
 variable "role_name" {
@@ -60,7 +67,7 @@ variable "max_session_duration" {
   default     = 3600
 
   validation {
-    condition     = var.max_session_duration > 3600 && var.max_session_duration <= 43200
+    condition     = var.max_session_duration >= 3600 && var.max_session_duration <= 43200
     error_message = "max_session_duration must be between 3600 and 43200 seconds."
   }
 }
@@ -72,7 +79,8 @@ variable "policy_arns" {
 }
 
 variable "inline_policy_json" {
-  description = "Optional least-privelege inline IAM policy JSON document to attach to the role."
+  description = "Optional least-privilege inline IAM policy JSON document to attach to the role."
   type        = string
   default     = ""
+  nullable    = false
 }

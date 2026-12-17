@@ -53,6 +53,12 @@ variable "inline_policy_json" {
   default     = null
 }
 
+variable "owner" {
+  description = "Owner tag applied via provider default_tags in the dev environment"
+  type        = string
+  default     = "platform-engineering"
+}
+
 variable "tags" {
   description = "Tags applied to dev environment resources"
   type        = map(string)

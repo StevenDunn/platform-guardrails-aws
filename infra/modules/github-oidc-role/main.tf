@@ -1,3 +1,14 @@
+locals {
+  default_subs = [
+    "repo:${var.github_org}/${var.github_repo}:ref:refs/heads/main",
+    "repo:${var.github_org}/${var.github_repo}:pull_request"
+  ]
+
+  effective_subs = length(var.allowed_subs) > 0 ? var.allowed_subs : local.default_subs
+
+  oidc_provider_arn = var.create_oidc_provider ? aws_iam_openid_connect_provider.github[0].arn : var.existing_oidc_provider_arn
+}
+
 resource "aws_iam_openid_connect_provider" "github" {
   count = var.create_oidc_provider ? 1 : 0
 

@@ -11,4 +11,13 @@ terraform {
 
 provider "aws" {
   region = var.aws_region
+
+  default_tags {
+    tags = {
+      Project     = "platform-guardrails-aws"
+      Environment = "dev"
+      ManagedBy   = "terraform"
+      Owner       = var.owner
+    }
+  }
 }
