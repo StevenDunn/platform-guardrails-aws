@@ -76,3 +76,15 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+variable "tfstate_bucket_name" {
+  description = "Name of the S3 bucket hosting remote Terraform state for dev. When set, attaches a least-privilege read-only CI plan IAM policy to the dev OIDC role."
+  type        = string
+  default     = ""
+  nullable    = false
+
+  validation {
+    condition     = var.tfstate_bucket_name == "" || can(regex("^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$", var.tfstate_bucket_name))
+    error_message = "tfstate_bucket_name must be empty or a valid S3 bucket name."
+  }
+}

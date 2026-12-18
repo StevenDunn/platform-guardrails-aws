@@ -14,6 +14,9 @@ github_repo_id = "<numeric-github-repo-id>"
 
 role_name = "github-actions-platform-guardrails-dev"
 
+# Remote state bucket name (from infra/envs/bootstrap) to attach least-privilege CI plan policy:
+tfstate_bucket_name = "<globally-unique-tfstate-bucket-name>"
+
 # Optional overrides:
 # max_session_duration = 3600
 # allowed_subs         = []
