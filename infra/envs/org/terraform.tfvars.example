@@ -1,0 +1,14 @@
+# Copy to terraform.tfvars (gitignored) and replace placeholder values before running terraform plan/apply.
+
+aws_region           = "us-east-1"
+account_email_prefix = "<your-email-local-part>"
+account_email_domain = "gmail.com"
+budget_alert_emails  = ["<your-email-local-part>@gmail.com"]
+
+# Optional overrides:
+# account_name_prefix      = "platform-guardrails"
+# enabled_accounts         = ["security", "dev", "staging", "prod", "preview"]
+# allowed_regions          = ["us-east-1"]
+# monthly_budget_limit_usd = "5"
+# owner                    = "platform-engineering"
+# tags                     = {}
