@@ -1,0 +1,16 @@
+# Copy to terraform.tfvars (gitignored) and replace placeholder values before running terraform plan/apply.
+# Retrieve security_account_id from: terraform -chdir=infra/envs/org output -json account_ids
+
+aws_region              = "us-east-1"
+security_account_id     = "<12-digit-security-account-id>"
+access_logs_bucket_name = "<globally-unique-security-access-logs-bucket>"
+cloudtrail_bucket_name  = "<globally-unique-security-cloudtrail-bucket>"
+
+# Optional paid toggles (ALL false by default for $0.00/month idle cost):
+# enable_kms_cmk                    = false
+# enable_guardduty                  = false
+# enable_security_hub               = false
+# enable_aws_config                 = false
+# enable_cloudtrail_cloudwatch_logs = false
+# owner                             = "platform-engineering"
+# tags                              = {}
