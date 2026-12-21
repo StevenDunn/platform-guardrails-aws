@@ -8,6 +8,7 @@ Add offline native Terraform `mock_provider "aws"` unit tests for both `infra/mo
 - `infra/modules/guarded-vpc/tests/guarded_vpc.tftest.hcl` (add — 8 offline native Terraform unit tests covering `$0` defaults, single-NAT + Interface Endpoints + S3 Flow Logs, HA per-AZ NAT, and 5 validation failure cases)
 - `infra/modules/guarded-security-group/tests/guarded_security_group.tftest.hcl` (add — 10 offline native Terraform unit tests covering SG-to-SG + prefix-list egress, explicit web opt-in, and 8 fail-closed validation rejection cases)
 - `tests/test_guarded_networking_contract.py` (add — static guardrail assertions, `ADR-0008` & `SECURITY_CONTROLS.md` checks, and `terraform test` bridges for both modules)
+- `infra/modules/guarded-security-group/variables.tf` (fix — use short-circuiting ternary guards before port comparisons and `contains()` when `from_port`/`to_port` are `null`, caught by `rejects_public_all_protocols`)
 
 ## Invariants
 - `guarded-vpc` hardcodes `map_public_ip_on_launch = false`, locks down `aws_default_security_group.default`, defaults paid toggles (`enable_nat_gateway`, `interface_endpoints`, `enable_flow_logs`) to `false` / `[]`, and validates multi-AZ/CIDR/flow-log inputs.
