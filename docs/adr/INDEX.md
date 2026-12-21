@@ -11,3 +11,4 @@
 | [ADR-0007](ADR-0007-aws-security-baseline.md) | Accepted | Reusable `guarded-kms-key`, `aws-security-baseline`, and `security` Account Stack | 2026-12-21 |
 | [ADR-0008](ADR-0008-guarded-vpc-and-security-group.md) | Accepted | Guarded 3-Tier VPC (`guarded-vpc`) & Fail-Closed Security Group (`guarded-security-group`) Modules | 2026-12-21 |
 | [ADR-0009](ADR-0009-guarded-ecs-ecr-and-oidc-environments.md) | Accepted | Guarded Container Registry (`guarded-ecr-repo`), Hardened Fargate Runtime (`guarded-ecs-fargate`), and OIDC Environment Claims | 2026-12-21 |
+| [ADR-0010](ADR-0010-multi-account-workload-foundations.md) | Accepted | Isolated Multi-Account Workload Foundations (`dev`, `staging`, `prod`) & Shared-CMK Cross-Account State Access | 2026-12-21 |
