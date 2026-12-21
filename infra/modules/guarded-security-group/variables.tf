@@ -62,7 +62,7 @@ variable "ingress_rules" {
       (
         r.ip_protocol == "-1"
         ? (r.from_port == null && r.to_port == null)
-        : (r.from_port != null && r.to_port != null && r.from_port <= r.to_port)
+        : (r.from_port == null || r.to_port == null ? false : r.from_port <= r.to_port)
       )
     ])
     error_message = "Each ingress rule must have a non-empty description, valid ip_protocol, exactly one source (cidr_ipv4, cidr_ipv6, referenced_security_group_id, or prefix_list_id), and valid ports."
@@ -72,10 +72,7 @@ variable "ingress_rules" {
     condition = alltrue([
       for r in values(var.ingress_rules) :
       !(r.cidr_ipv4 == "0.0.0.0/0" || r.cidr_ipv6 == "::/0") ? true : (
-        r.ip_protocol != "-1" &&
-        r.from_port != null &&
-        r.to_port != null &&
-        alltrue([
+        r.ip_protocol == "-1" || r.from_port == null || r.to_port == null ? false : alltrue([
           for p in [22, 3389, 5432, 6379, 3306, 27017] :
           !(r.from_port <= p && p <= r.to_port)
         ])
@@ -88,12 +85,12 @@ variable "ingress_rules" {
     condition = alltrue([
       for r in values(var.ingress_rules) :
       !(r.cidr_ipv4 == "0.0.0.0/0" || r.cidr_ipv6 == "::/0") ? true : (
-        var.allow_public_web_ingress &&
-        r.ip_protocol == "tcp" &&
-        r.from_port != null &&
-        r.to_port != null &&
-        r.from_port == r.to_port &&
-        contains([80, 443], r.from_port)
+        r.from_port == null || r.to_port == null ? false : (
+          var.allow_public_web_ingress &&
+          r.ip_protocol == "tcp" &&
+          r.from_port == r.to_port &&
+          contains([80, 443], r.from_port)
+        )
       )
     ])
     error_message = "Public CIDRs (0.0.0.0/0 or ::/0) are blocked by default; set allow_public_web_ingress = true to permit TCP port 80 or 443 only."
@@ -127,7 +124,7 @@ variable "egress_rules" {
       (
         r.ip_protocol == "-1"
         ? (r.from_port == null && r.to_port == null)
-        : (r.from_port != null && r.to_port != null && r.from_port <= r.to_port)
+        : (r.from_port == null || r.to_port == null ? false : r.from_port <= r.to_port)
       )
     ])
     error_message = "Each egress rule must have a non-empty description, valid ip_protocol, exactly one destination (cidr_ipv4, cidr_ipv6, referenced_security_group_id, or prefix_list_id), and valid ports."
