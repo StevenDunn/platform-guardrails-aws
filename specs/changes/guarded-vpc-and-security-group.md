@@ -34,7 +34,7 @@ Implement two reusable, `$0.00/month`-idle AWS networking guardrail modules—`i
 | `public_subnet_cidrs` | `list(string)` | *(required)* | Valid CIDRs; length must equal `length(var.availability_zones)`. |
 | `private_app_subnet_cidrs` | `list(string)` | *(required)* | Valid CIDRs; length must equal `length(var.availability_zones)`. |
 | `private_data_subnet_cidrs` | `list(string)` | *(required)* | Valid CIDRs; length must equal `length(var.availability_zones)`. |
-| `create_db_subnet_group` | `bool` | `true` (`nullable = false`) | Creates `$0` `aws_db_subnet_group` spanning `private_data` subnets (Project 1.4 seam). |
+| `create_db_subnet_group` | `bool` | `true` (`nullable = false`) | Creates `$0` `aws_db_subnet_group` spanning `private_data` subnets for Multi-AZ relational databases. |
 | `enable_s3_gateway_endpoint` | `bool` | `true` (`nullable = false`) | Creates `$0` S3 Gateway VPC Endpoint on private route tables. |
 | `enable_dynamodb_gateway_endpoint` | `bool` | `true` (`nullable = false`) | Creates `$0` DynamoDB Gateway VPC Endpoint on private route tables. |
 | `enable_nat_gateway` | `bool` | `false` (`nullable = false`) | Paid toggle (~$32.85/mo each): provisions EIP + NAT Gateway + private app default route when `true`. |

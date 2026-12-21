@@ -5,11 +5,11 @@
 - **Deciders:** Steven Dunn
 
 ## Context
-Every isolated workload environment (`dev`, `staging`, `prod`, and ephemeral `preview`) requires a hardened AWS networking foundation that enforces CIS AWS Foundations Benchmark v3.0 networking controls (5.1–5.4) while remaining **$0.00/month** at rest and providing clean, refactor-free seams for downstream projects:
+Every isolated workload environment (`dev`, `staging`, `prod`, and ephemeral `preview`) requires a hardened AWS networking foundation that enforces CIS AWS Foundations Benchmark v3.0 networking controls (5.1–5.4) while remaining **$0.00/month** at rest and supporting common cloud-native workloads cleanly:
 
-- **ECS Fargate & Canary ALB workloads (Project 1.2):** Need public subnets (for future ALB weighted target groups) and private application subnets (for Fargate tasks with zero public IP).
-- **Observability & microservices (Project 1.3):** Need security-group-to-security-group ingress rules (ALB → API → Worker, App → OTel Collector/Prometheus/Loki/Tempo) without wide CIDR allowances.
-- **PostgreSQL Multi-AZ & Redis operations (Project 1.4):** Require isolated private data subnets spanning at least 2 AZs plus an `aws_db_subnet_group`, and strict blocking of public ingress on database/cache ports (`5432`, `6379`, `3306`, `27017`).
+- **ECS Fargate & ALB workloads:** Need public subnets (for load balancers / weighted target groups) and private application subnets (for Fargate tasks with zero public IP).
+- **Observability & microservices:** Need security-group-to-security-group ingress rules (ALB → API → Worker, App → telemetry collectors/backends) without wide CIDR allowances.
+- **Managed relational databases & caches:** Require isolated private data subnets spanning at least 2 AZs plus an `aws_db_subnet_group`, and strict blocking of public ingress on database/cache ports (`5432`, `6379`, `3306`, `27017`).
 
 Conversely, traditional "enterprise VPC" templates provision always-on NAT Gateways (~$32.85/month each) and Interface VPC Endpoints (~$7.30/endpoint/AZ/month), which would violate our hard `$0.00/month` idle cost guardrail across 3–4 environments.
 
@@ -43,11 +43,11 @@ Implement two composable, reusable networking modules under `infra/modules/` pin
 ## Consequences
 - **Positive:**
   - True `$0.00/month` idle networking foundation across all accounts while still validating and unit-testing NAT Gateways, Interface VPC Endpoints, and VPC Flow Logs offline.
-  - 3-tier subnets + DB subnet group + SG-to-SG rules make Projects 1.2 (ALB/Fargate), 1.3 (OTel), and 1.4 (RDS Multi-AZ) plug-and-play without re-architecting VPCs.
+  - 3-tier subnets, an isolated DB subnet group, and SG-to-SG rules make ALB/Fargate services, observability stacks, and RDS Multi-AZ databases plug-and-play without re-architecting VPCs.
   - Compile-time / plan-time Terraform validations block public SSH, RDP, Postgres, Redis, MySQL, and MongoDB exposure before any plan can even succeed.
 - **Negative:**
   - Private subnets do not have outbound internet access while `enable_nat_gateway = false` (private AWS S3/DynamoDB access works via free Gateway Endpoints; workloads needing outbound internet or private ECR/Logs APIs will explicitly toggle NAT or Interface Endpoints during active tests/previews).
 - **Alternatives Rejected:**
   - *Using community `terraform-aws-modules/vpc/aws`:* Large third-party wrapper obscures pedagogical learning of AWS VPC primitives, weakens direct Checkov/unit-test control, and drifts outside our opinionated `AGENTS.md` contract.
-  - *2-tier VPC (public + private only):* Forces mixing compute and database subnets or rebuilding the VPC later for Project 1.4's isolated RDS Multi-AZ subnet group.
+  - *2-tier VPC (public + private only):* Forces mixing compute and database subnets or rebuilding the VPC later when adding isolated RDS Multi-AZ subnet groups.
   - *Inline `ingress`/`egress` blocks inside `aws_security_group`:* Deprecated pattern in Terraform AWS provider v5 that causes rule clobbering and harder per-rule validation.
