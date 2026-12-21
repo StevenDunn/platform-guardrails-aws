@@ -228,6 +228,7 @@ resource "aws_cloudtrail" "this" {
 }
 
 resource "aws_guardduty_detector" "this" {
+  #checkov:skip=CKV2_AWS_3:GuardDuty detector is a per-account opt-in toggle (enable_guardduty = false by default per ADR-0007 $0 idle cost guardrail) rather than an always-on org-wide configuration.
   count = var.enable_guardduty ? 1 : 0
 
   enable                       = true
