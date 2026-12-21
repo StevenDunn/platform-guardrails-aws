@@ -1,0 +1,16 @@
+# Copy to terraform.tfvars (gitignored) and replace placeholder values before running terraform plan/apply locally.
+
+aws_region              = "us-east-1"
+target_account_id       = "<prod-account-id>"
+assume_role_arn         = "arn:aws:iam::<prod-account-id>:role/OrganizationAccountAccessRole"
+cloudtrail_bucket_name  = "<globally-unique-prod-cloudtrail-bucket>"
+access_logs_bucket_name = "<globally-unique-prod-access-logs-bucket>"
+
+github_org     = "<your-github-org-or-username>"
+github_org_id  = "<your-numeric-github-owner-id>"
+github_repo    = "<your-github-repo-name>"
+github_repo_id = "<your-numeric-github-repo-id>"
+role_name      = "github-actions-prod-plan"
+
+tfstate_bucket_name = "<globally-unique-tfstate-bucket-name>"
+tfstate_kms_key_arn = "arn:aws:kms:us-east-1:<management-account-id>:key/<bootstrap-state-cmk-id>"

@@ -79,6 +79,13 @@ variable "service_principals" {
   }
 }
 
+variable "additional_policy_json" {
+  description = "Optional additional IAM policy JSON merged into the KMS key policy via source_policy_documents."
+  type        = string
+  default     = ""
+  nullable    = false
+}
+
 variable "tags" {
   description = "Additional tags applied to the KMS key."
   type        = map(string)

@@ -65,6 +65,8 @@ jobs:
       - name: Terraform Plan (dev, read-only)
         env:
           AWS_OIDC_ROLE_ARN: ${{ vars.AWS_OIDC_ROLE_ARN }}
+          DEV_CLOUDTRAIL_BUCKET: ${{ vars.DEV_CLOUDTRAIL_BUCKET }}
+          DEV_ACCESS_LOGS_BUCKET: ${{ vars.DEV_ACCESS_LOGS_BUCKET }}
           TF_VAR_aws_region: ${{ vars.AWS_REGION }}
           TF_VAR_create_oidc_provider: "true"
           TF_VAR_github_org: ${{ github.repository_owner }}
@@ -72,8 +74,16 @@ jobs:
           TF_VAR_github_repo: ${{ github.event.repository.name }}
           TF_VAR_github_repo_id: ${{ github.event.repository.id }}
           TF_VAR_tfstate_bucket_name: ${{ vars.TF_STATE_BUCKET }}
+          TF_VAR_tfstate_kms_key_arn: ${{ vars.TF_STATE_KMS_KEY_ARN }}
+          TF_VAR_cloudtrail_bucket_name: ${{ vars.DEV_CLOUDTRAIL_BUCKET }}
+          TF_VAR_access_logs_bucket_name: ${{ vars.DEV_ACCESS_LOGS_BUCKET }}
         run: |
           export TF_VAR_role_name="${AWS_OIDC_ROLE_ARN##*/}"
+          if [ -n "${DEV_CLOUDTRAIL_BUCKET}" ]; then
+            export TF_VAR_enable_cloudtrail="true"
+          else
+            export TF_VAR_enable_cloudtrail="false"
+          fi
 
           set +e
           terraform -chdir=infra/envs/dev plan \

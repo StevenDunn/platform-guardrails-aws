@@ -2,6 +2,26 @@
 
 aws_region        = "us-east-1"
 state_bucket_name = "<globally-unique-tfstate-bucket-name>"
+enable_state_cmk  = true
+
+# Grant single-hop cross-account state & KMS access to member-account GitHub OIDC plan roles:
+workload_state_principals = {
+  dev = {
+    account_id     = "<dev-account-id>"
+    oidc_role_name = "github-actions-dev-plan"
+    state_key      = "dev/terraform.tfstate"
+  }
+  staging = {
+    account_id     = "<staging-account-id>"
+    oidc_role_name = "github-actions-staging-plan"
+    state_key      = "staging/terraform.tfstate"
+  }
+  prod = {
+    account_id     = "<prod-account-id>"
+    oidc_role_name = "github-actions-prod-plan"
+    state_key      = "prod/terraform.tfstate"
+  }
+}
 
 # Optional overrides:
 # kms_key_arn                        = "arn:aws:kms:us-east-1:<account-id>:key/<key-id>"
