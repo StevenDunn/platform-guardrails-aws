@@ -124,7 +124,7 @@ module "security_baseline" {
   enable_cloudtrail                 = true
   cloudtrail_bucket_name            = var.cloudtrail_bucket_name
   is_organization_trail             = false
-  logging_target_bucket             = aws_s3_bucket.central_access_logs.id
+  logging_target_bucket             = var.access_logs_bucket_name
   logging_target_prefix             = "cloudtrail-bucket-access-logs/"
   access_analyzer_type              = "ACCOUNT"
   enable_kms_cmk                    = var.enable_kms_cmk
