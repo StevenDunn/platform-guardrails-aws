@@ -8,3 +8,4 @@
 | [ADR-0004](ADR-0004-remote-terraform-state.md) | Accepted | Remote Terraform State Backend with Native S3 Locking | 2026-12-17 |
 | [ADR-0005](ADR-0005-ci-terraform-plan-workflow.md) | Accepted | OIDC-Authenticated Read-Only CI `terraform plan` Workflow | 2026-12-17 |
 | [ADR-0006](ADR-0006-aws-organizations-landing-zone.md) | Accepted | Multi-Account AWS Organizations Topology, SCP Guardrails & Consolidated Budget | 2026-12-21 |
+| [ADR-0007](ADR-0007-aws-security-baseline.md) | Accepted | Reusable `guarded-kms-key`, `aws-security-baseline`, and `security` Account Stack | 2026-12-21 |
