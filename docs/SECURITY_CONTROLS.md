@@ -2,7 +2,7 @@
 
 This living document maps the infrastructure guardrails implemented in `platform-guardrails-aws` to **CIS AWS Foundations Benchmark v3.0** controls, Checkov policy checks, and our `$0.00/month` idle cost guardrail strategy. It is updated incrementally as each phase lands.
 
-## Implemented Controls (Phases 1–5b)
+## Implemented Controls (Phases 1–6a)
 
 | CIS Control | Requirement | Implementation | Enforcement / Verification | Live Cost |
 | :--- | :--- | :--- | :--- | :--- |
@@ -17,10 +17,11 @@ This living document maps the infrastructure guardrails implemented in `platform
 | **3.3** | Ensure CloudTrail S3 bucket is private with server access logging | `infra/envs/security` (`central_access_logs` SSE-S3 destination bucket wired into `security_baseline.logging_target_bucket`) | Public Access Block + `BucketOwnerEnforced` + TLS-only policy | `$0.00/mo` (pennies on S3 storage) |
 | **3.6** | Ensure rotation for customer-created symmetric KMS keys is enabled | `infra/modules/guarded-kms-key` (`enable_key_rotation = true` hardcoded, 7–30d deletion window, least-privilege key policy) | Checkov `CKV_AWS_7`, `CKV2_AWS_64` + offline `terraform test` | `$0.00/mo` when `enable_kms_cmk = false` (`$1/mo/key` if opted in) |
 | **3.4 / 3.5 / 3.7+** | Optional CloudWatch Logs CloudTrail streaming, AWS Config, GuardDuty, and Security Hub (CIS v3.0 + FSBP) | Implemented in `infra/modules/aws-security-baseline` behind opt-in toggles (`enable_cloudtrail_cloudwatch_logs`, `enable_aws_config`, `enable_guardduty`, `enable_security_hub`) | Verified both `true` and `false` via offline `terraform test` | `$0.00/mo` (toggled `false` by default per `ADR-0007`) |
+| **5.1 / 5.2 / 5.3** | Block `0.0.0.0/0` and `::/0` ingress on management/data ports (`22`, `3389`, `5432`, `6379`, `3306`, `27017`) and fail closed by default | `infra/modules/guarded-security-group` (standalone rules, SG-to-SG support, explicit egress, `allow_public_web_ingress = false` default, `ADR-0008`) | Input validations + Checkov `CKV_AWS_23` + offline `terraform test` | `$0.00/mo` |
+| **5.4** | Restrict all traffic on VPC default security group & disable auto-assign public IPs on subnets | `infra/modules/guarded-vpc` (`aws_default_security_group.default` empty, `map_public_ip_on_launch = false` on all 3 subnet tiers, free S3/DynamoDB Gateway Endpoints, opt-in NAT/Interface Endpoints/Flow Logs, `ADR-0008`) | Checkov `CKV_AWS_130`, `CKV2_AWS_12` + offline `terraform test` | `$0.00/mo` (NAT/Interface Endpoints/Flow Logs off by default) |
 | **Org / FinOps** | Multi-account isolation, region restriction, sandbox cost ceiling & consolidated budget | `infra/envs/org` (5 member accounts across `Security`/`Workloads`/`Sandbox` OUs, `RestrictAllowedRegions`, `SandboxCostAndScopeGuardrail`, `$5/mo` consolidated `aws_budgets_budget`, `ADR-0006`) | Non-bypassable SCPs + `test_aws_organizations_contract.py` | `$0.00/mo` |
 | **IaC State** | Encrypted, locked, versioned remote Terraform state with per-env key isolation | `infra/envs/bootstrap` (`guarded-s3-bucket`, `force_destroy = false`, Terraform `~> 1.10` `use_lockfile = true`, partial `*.tfbackend`, `ADR-0004`) | `test_remote_state_contract.py` + `.gitignore` | `$0.00/mo` |
 
-## Planned Controls (Phases 6–9)
-- **CIS 5.1–5.4 (Networking & Security Groups):** `guarded-vpc` (3-tier subnets, locked-down default SG, optional VPC Flow Logs, free S3/DynamoDB Gateway Endpoints) and `guarded-security-group` (blocks `0.0.0.0/0` and `::/0` on management/data ports `22`, `3389`, `5432`, `6379`, `3306`) in **Phase 6**.
-- **Container & Compute Hardening:** `guarded-ecs-fargate` (non-root, read-only root FS, private subnets, `desired_count = 0` idle) and `guarded-ecr-repo` (immutable tags, scan-on-push, encryption) in **Phase 6**.
-- **Continuous Compliance, FinOps & Drift Detection:** `tflint`, `infracost` PR deltas, scheduled drift detection opening GitHub Issues, and `terraform-plan-auditor` AI skill in **Phases 7–9**.
+## Planned Controls (Phases 6b–9)
+- **Container & Compute Hardening:** `guarded-ecs-fargate` (non-root, read-only root FS, private subnets, `desired_count = 0` idle), `guarded-ecr-repo` (immutable tags, scan-on-push, encryption), and `github-oidc-role` environment-claim scoping in **Phase 6b**.
+- **Continuous Compliance, FinOps & Drift Detection:** `tflint`, `infracost` PR deltas, scheduled drift detection opening GitHub Issues, ephemeral PR previews, and `terraform-plan-auditor` AI skill in **Phases 7–9**.
