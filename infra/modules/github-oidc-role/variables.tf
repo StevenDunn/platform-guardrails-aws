@@ -80,6 +80,49 @@ variable "allowed_subs" {
   }
 }
 
+variable "allowed_branches" {
+  description = "Optional list of GitHub branch names (without 'refs/heads/' or wildcards) expanded into OIDC subject claims."
+  type        = list(string)
+  default     = []
+  nullable    = false
+
+  validation {
+    condition = alltrue([
+      for branch in var.allowed_branches :
+      length(trimspace(branch)) > 0 &&
+      !startswith(branch, "refs/heads/") &&
+      !strcontains(branch, "*") &&
+      !can(regex("\\s", branch))
+    ])
+    error_message = "Each allowed_branches entry must be a non-empty branch name without 'refs/heads/', whitespace, or wildcards."
+  }
+}
+
+variable "allowed_environments" {
+  description = "Optional list of GitHub Actions Deployment Environment names (e.g., dev, staging, prod, preview) expanded into OIDC ':environment:<name>' subject claims."
+  type        = list(string)
+  default     = []
+  nullable    = false
+
+  validation {
+    condition = alltrue([
+      for env in var.allowed_environments :
+      length(trimspace(env)) > 0 &&
+      !startswith(env, "environment:") &&
+      !strcontains(env, "*") &&
+      !strcontains(env, ":")
+    ])
+    error_message = "Each allowed_environments entry must be a non-empty GitHub Environment name without 'environment:', colons, or wildcards."
+  }
+}
+
+variable "allow_pull_requests" {
+  description = "When using structured branch/environment claims, set true to also permit ':pull_request' OIDC subject claims."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
 variable "role_name" {
   description = "Name of the IAM role assumed by GitHub Actions workflows."
   type        = string

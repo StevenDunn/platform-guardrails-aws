@@ -7,7 +7,14 @@ locals {
     "${local.repo_sub_prefix}pull_request"
   ]
 
-  effective_subs = length(var.allowed_subs) > 0 ? var.allowed_subs : local.default_subs
+  structured_subs = concat(
+    [for branch in var.allowed_branches : "${local.repo_sub_prefix}ref:refs/heads/${branch}"],
+    [for env in var.allowed_environments : "${local.repo_sub_prefix}environment:${env}"],
+    var.allow_pull_requests ? ["${local.repo_sub_prefix}pull_request"] : []
+  )
+
+  explicit_subs  = distinct(concat(var.allowed_subs, local.structured_subs))
+  effective_subs = length(local.explicit_subs) > 0 ? local.explicit_subs : local.default_subs
 
   oidc_provider_arn = var.create_oidc_provider ? aws_iam_openid_connect_provider.github[0].arn : var.existing_oidc_provider_arn
 }

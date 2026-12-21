@@ -17,3 +17,8 @@ output "allowed_subs" {
   description = "Effective list of OIDC subject claims permitted to assume the role."
   value       = local.effective_subs
 }
+
+output "effective_subs" {
+  description = "Resolved list of OIDC subject claims configured in the IAM role trust policy."
+  value       = local.effective_subs
+}
