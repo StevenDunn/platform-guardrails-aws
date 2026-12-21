@@ -1,0 +1,5 @@
+# Copy to backend.tfbackend (gitignored) using the Management Account state bucket, then run:
+#   terraform -chdir=infra/envs/security init -backend-config=backend.tfbackend
+
+bucket = "<globally-unique-tfstate-bucket-name>"
+region = "us-east-1"
