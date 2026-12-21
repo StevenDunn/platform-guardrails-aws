@@ -205,3 +205,73 @@ run "rejects_empty_role_name" {
     var.role_name,
   ]
 }
+
+run "structured_environment_claim_classic" {
+  command = apply
+
+  variables {
+    allowed_environments = ["prod"]
+  }
+
+  assert {
+    condition     = tolist(output.effective_subs) == tolist(["repo:acme/demo-repo:environment:prod"]) && tolist(output.allowed_subs) == tolist(output.effective_subs)
+    error_message = "Expected classic environment OIDC subject claim and matching effective_subs output."
+  }
+}
+
+run "structured_immutable_branches_environments_and_prs" {
+  command = apply
+
+  variables {
+    github_org_id        = "12345"
+    github_repo_id       = "67890"
+    allowed_branches     = ["main"]
+    allowed_environments = ["staging"]
+    allow_pull_requests  = true
+  }
+
+  assert {
+    condition = tolist(output.effective_subs) == tolist([
+      "repo:acme@12345/demo-repo@67890:ref:refs/heads/main",
+      "repo:acme@12345/demo-repo@67890:environment:staging",
+      "repo:acme@12345/demo-repo@67890:pull_request",
+    ])
+    error_message = "Expected immutable OIDC subject claims for branch, environment, and pull_request."
+  }
+}
+
+run "rejects_wildcard_allowed_environments" {
+  command = plan
+
+  variables {
+    allowed_environments = ["prod*"]
+  }
+
+  expect_failures = [
+    var.allowed_environments,
+  ]
+}
+
+run "rejects_prefixed_allowed_environments" {
+  command = plan
+
+  variables {
+    allowed_environments = ["environment:prod"]
+  }
+
+  expect_failures = [
+    var.allowed_environments,
+  ]
+}
+
+run "rejects_wildcard_allowed_branches" {
+  command = plan
+
+  variables {
+    allowed_branches = ["release/*"]
+  }
+
+  expect_failures = [
+    var.allowed_branches,
+  ]
+}
