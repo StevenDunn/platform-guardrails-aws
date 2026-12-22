@@ -2,7 +2,7 @@
 
 This living document maps the infrastructure guardrails implemented in `platform-guardrails-aws` to **CIS AWS Foundations Benchmark v3.0** controls, Checkov policy checks, and our `$0.00/month` idle cost guardrail strategy. It is updated incrementally as each phase lands.
 
-## Implemented Controls (Phases 1–7b)
+## Implemented Controls (Phases 1–8)
 
 | CIS Control | Requirement | Implementation | Enforcement / Verification | Live Cost |
 | :--- | :--- | :--- | :--- | :--- |
@@ -25,6 +25,7 @@ This living document maps the infrastructure guardrails implemented in `platform
 | **Org / FinOps** | Multi-account isolation, region restriction, sandbox cost ceiling & consolidated budget | `infra/envs/org` (5 member accounts across `Security`/`Workloads`/`Sandbox` OUs, `RestrictAllowedRegions`, `SandboxCostAndScopeGuardrail`, `$5/mo` consolidated `aws_budgets_budget`, `ADR-0006`) | Non-bypassable SCPs + `test_aws_organizations_contract.py` | `$0.00/mo` |
 | **IaC State** | Encrypted, locked, versioned remote Terraform state with shared CMK & per-env prefix/principal isolation | `infra/envs/bootstrap` (`guarded-s3-bucket`, shared `guarded-kms-key` CMK, `account root + aws:PrincipalArn` S3/KMS cross-account policies with `kms:ViaService` & bucket `EncryptionContext`, Terraform `~> 1.10` `use_lockfile = true`, `ADR-0004`, `ADR-0010`) | `test_remote_state_contract.py` + `test_ci_terraform_plan_contract.py` + `.gitignore` | `$1.00/mo` (shared state CMK) |
 | **Continuous Compliance, FinOps & Drift** | Static Terraform/AWS linting, sticky PR plan/policy/cost visibility, and daily out-of-band console drift detection | `.tflint.hcl` (`terraform` `recommended` + `aws` `v0.50.0`), `.github/workflows/terraform-plan-dev.yml` + `scripts/ci/render_pr_summary.py` (Plan + Checkov + optional Infracost), `.github/workflows/drift-detection.yml` + `scripts/ci/render_drift_report.py` (daily dynamic matrix + deduplicated self-closing `drift` Issues, `ADR-0011`) | `scripts/verify.py` (`TFLint Init` + `TFLint Recursive`), live GitHub Actions PR comment & drift runs, `test_ci_compliance_and_drift_contract.py` | `$0.00/mo` |
+| **Ephemeral PR Previews** | Isolated per-PR sandbox stacks with prefix-scoped OIDC deploy/destroy, guaranteed teardown, and 72h TTL janitor | `infra/envs/preview-bootstrap` (account singletons + `environment: preview` OIDC role scoped to `previews/*` state and `preview-pr-*` IAM/ECR/ECS/Log resources + `iam:PassRole` conditioned on `ecs-tasks.amazonaws.com`), `infra/envs/preview` (deterministic `/22` VPC in `10.40/16`, `force_delete = true` ECR, `desired_count = 0` Fargate), `.github/workflows/preview-environment.yml` & `.github/workflows/preview-janitor.yml` (`ADR-0012`) | `SandboxCostAndScopeGuardrail` SCP, Checkov, TFLint, `test_ephemeral_preview_contract.py` | `$0.00/mo` |
 
-## Planned Controls (Phases 8–9)
-- **Ephemeral PR Previews & AI Plan Auditor:** Automated per-PR preview stacks in the `preview` member account with guaranteed auto-destroy + `terraform-plan-auditor` AI skill in **Phases 8–9**.
+## Planned Controls (Phase 9)
+- **AI Plan Auditor Skill (`ADR-0013`):** Deterministic `skills/terraform-plan-auditor/` analyzer inspecting `terraform show -json tfplan` to flag destructive replacements, overly broad security group CIDRs, IAM wildcards, public S3 exposure, and unexpected idle-cost resources in **Phase 9**.
