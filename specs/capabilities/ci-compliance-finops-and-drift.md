@@ -43,7 +43,7 @@ Supersedes `ADR-0005` Decision #4 (replacing `$GITHUB_STEP_SUMMARY`-only reporti
 | Exit Code Handling | `terraform plan -detailed-exitcode`: `0` auto-comments & closes any open drift Issue; `2` upserts a single deduplicated `drift`-labeled Issue (`<!-- platform-guardrails-drift:<env> -->`) and fails the job; `1` upserts a plan-error Issue and fails the job |
 
 ### Enabling Additional Environments & Optional FinOps
-- **Infracost (optional):** Configure repository secret `INFRACOST_API_KEY` (`infracost auth login && infracost configure get api_key | gh secret set INFRACOST_API_KEY`).
+- **Infracost (optional):** Copy your organization API key from Infracost Cloud (`https://dashboard.infracost.io` → Org Settings → API key) and save it to repository secrets (`gh secret set INFRACOST_API_KEY`).
 - **Staging / Prod Drift Detection (optional):** Add `STAGING_OIDC_ROLE_ARN` (and optional `STAGING_CLOUDTRAIL_BUCKET` / `STAGING_ACCESS_LOGS_BUCKET`) or `PROD_OIDC_ROLE_ARN` (and optional `PROD_CLOUDTRAIL_BUCKET` / `PROD_ACCESS_LOGS_BUCKET`) to GitHub Actions repository variables. Note that if GitHub Environment manual approval rules are attached to `prod`, scheduled `prod` drift runs will wait for reviewer approval unless run manually or via a dedicated unblocked read-only environment.
 
 ## Security Invariants

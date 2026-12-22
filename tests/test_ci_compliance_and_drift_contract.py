@@ -136,7 +136,7 @@ def test_render_pr_summary_clean_plan_and_skipped_infracost(tmp_path: Path) -> N
     assert "Pass (no changes)" in body
     assert "Pass (`453` passed, `0` failed, `61` skipped)" in body
     assert "Skipped (`INFRACOST_API_KEY` secret not configured)" in body
-    assert "infracost auth login" in body
+    assert "gh secret set INFRACOST_API_KEY" in body
     assert "Destructive Changes Detected" not in body
 
 
