@@ -150,33 +150,49 @@ jobs:
           fi
 
       - name: Set up Infracost
-        if: steps.infracost_check.outputs.configured == 'true' && steps.plan.outputs.has_plan_json == 'true'
+        if: steps.infracost_check.outputs.configured == 'true' && steps.plan.outputs.exit_code == '0'
         uses: infracost/actions/setup@v5
         with:
           api-key: ${{ secrets.INFRACOST_API_KEY }}
 
       - name: Run Infracost Monthly Delta
         id: infracost
+        env:
+          TF_VAR_aws_region: ${{ vars.AWS_REGION }}
+          DEV_CLOUDTRAIL_BUCKET: ${{ vars.DEV_CLOUDTRAIL_BUCKET }}
         run: |
           if [ "${{ steps.infracost_check.outputs.configured }}" != "true" ]; then
             echo "status=skipped" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if [ "${{ steps.plan.outputs.has_plan_json }}" != "true" ]; then
+          if [ "${{ steps.plan.outputs.exit_code }}" != "0" ]; then
             echo "status=error" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          if [ -n "${DEV_CLOUDTRAIL_BUCKET}" ]; then
+            export TF_VAR_enable_cloudtrail="true"
+          else
+            export TF_VAR_enable_cloudtrail="false"
+          fi
           set +e
-          infracost diff \
-            --path="${RUNNER_TEMP}/tfplan.json" \
-            --format=json \
-            --out-file="${RUNNER_TEMP}/infracost.json"
-          COST_EXIT=$?
+          if [ "${{ steps.plan.outputs.has_plan_json }}" = "true" ]; then
+            infracost diff \
+              --path="${RUNNER_TEMP}/tfplan.json" \
+              --format=json \
+              --out-file="${RUNNER_TEMP}/infracost.json"
+            COST_EXIT=$?
+          else
+            infracost breakdown \
+              --path=infra/envs/dev \
+              --format=json \
+              --out-file="${RUNNER_TEMP}/infracost.json"
+            COST_EXIT=$?
+          fi
           set -e
           if [ "${COST_EXIT}" -eq 0 ] && [ -f "${RUNNER_TEMP}/infracost.json" ]; then
             echo "status=ok" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::Infracost diff exited with code ${COST_EXIT}; continuing with partial PR summary."
+            echo "::warning::Infracost exited with code ${COST_EXIT}; continuing with partial PR summary."
             echo "status=error" >> "$GITHUB_OUTPUT"
           fi
 

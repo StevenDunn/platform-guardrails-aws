@@ -144,9 +144,13 @@ def parse_infracost_json(infracost_json_path: Path | None) -> InfracostSummary |
         return None
 
     currency = str(data.get("currency") or "USD")
-    past_monthly = _to_float(data.get("pastTotalMonthlyCost"))
     planned_monthly = _to_float(data.get("totalMonthlyCost"))
-    diff_monthly = _to_float(data.get("diffTotalMonthlyCost"))
+    if "pastTotalMonthlyCost" in data:
+        past_monthly = _to_float(data.get("pastTotalMonthlyCost"))
+        diff_monthly = _to_float(data.get("diffTotalMonthlyCost"))
+    else:
+        past_monthly = planned_monthly
+        diff_monthly = 0.0
 
     changed: list[tuple[str, float]] = []
     for project in data.get("projects") or []:
@@ -207,7 +211,7 @@ def render_pr_summary(
     # Top-level status table
     if plan_exit_code == 0:
         if plan_counts is None:
-            plan_status = "Pass"
+            plan_status = "Pass (no changes)" if "No changes." in plan_text else "Pass"
         elif not plan_counts.has_changes:
             plan_status = "Pass (no changes)"
         else:
