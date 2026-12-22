@@ -1,7 +1,7 @@
 # Capability Baseline: App-Scoped GitHub Actions Deploy OIDC Role
 
 ## Summary
-Reusable `infra/modules/app-deploy-oidc-role` module (`ADR-0015`) wired as an opt-in (`enable_app_deploy_role = false` default) role in `infra/envs/{dev,staging,prod}` for downstream application delivery repositories (pre-configured for `StevenDunn/hardened-container-supply-chain`, `org_id=959959`, `repo_id=1507538151`).
+Reusable `infra/modules/app-deploy-oidc-role` module (`ADR-0015`) wired as an opt-in (`enable_app_deploy_role = false` default) role in `infra/envs/{dev,staging,prod}` for any downstream application delivery repository (all GitHub org/repo/ID variables default to `""` and are supplied via gitignored `terraform.tfvars`).
 
 ## Active Guarantees
 - **Zero Shared CI Roles:** Completely separate from `github-actions-*-plan` read-only platform roles.

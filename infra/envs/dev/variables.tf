@@ -269,27 +269,27 @@ variable "app_name_prefix" {
 variable "app_github_org" {
   description = "GitHub owner/org of the downstream application repository."
   type        = string
-  default     = "StevenDunn"
+  default     = ""
   nullable    = false
 }
 
 variable "app_github_org_id" {
   description = "Immutable numeric GitHub owner/org ID of the downstream application repository."
   type        = string
-  default     = "959959"
+  default     = ""
   nullable    = false
 }
 
 variable "app_github_repo" {
   description = "Repository name of the downstream application repository."
   type        = string
-  default     = "hardened-container-supply-chain"
+  default     = ""
   nullable    = false
 }
 
 variable "app_github_repo_id" {
   description = "Immutable numeric GitHub repository ID of the downstream application repository."
   type        = string
-  default     = "1507538151"
+  default     = ""
   nullable    = false
 }
