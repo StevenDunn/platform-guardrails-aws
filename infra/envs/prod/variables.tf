@@ -244,3 +244,52 @@ variable "tags" {
   default     = {}
   nullable    = false
 }
+
+variable "enable_app_deploy_role" {
+  description = "Opt-in toggle: provision the dedicated app-scoped GitHub Actions OIDC deploy role for prod."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
+variable "app_deploy_role_name" {
+  description = "IAM role name for the app-scoped GitHub Actions deploy role in prod."
+  type        = string
+  default     = "github-actions-hcsc-prod-deploy"
+  nullable    = false
+}
+
+variable "app_name_prefix" {
+  description = "Lowercase resource prefix scoping the app deploy role's ECS, ALB, CodeDeploy, and Aurora permissions."
+  type        = string
+  default     = "hcsc-prod"
+  nullable    = false
+}
+
+variable "app_github_org" {
+  description = "GitHub owner/org of the downstream application repository."
+  type        = string
+  default     = ""
+  nullable    = false
+}
+
+variable "app_github_org_id" {
+  description = "Immutable numeric GitHub owner/org ID of the downstream application repository."
+  type        = string
+  default     = ""
+  nullable    = false
+}
+
+variable "app_github_repo" {
+  description = "Repository name of the downstream application repository."
+  type        = string
+  default     = ""
+  nullable    = false
+}
+
+variable "app_github_repo_id" {
+  description = "Immutable numeric GitHub repository ID of the downstream application repository."
+  type        = string
+  default     = ""
+  nullable    = false
+}

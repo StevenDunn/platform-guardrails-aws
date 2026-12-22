@@ -88,6 +88,11 @@ output "github_oidc_effective_subs" {
   value       = module.github_oidc_role.effective_subs
 }
 
+output "oidc_provider_arn" {
+  description = "ARN of this account's GitHub Actions OIDC identity provider."
+  value       = module.github_oidc_role.oidc_provider_arn
+}
+
 output "cloudtrail_arn" {
   description = "ARN of this account's CloudTrail trail (empty if disabled)."
   value       = module.security_baseline.cloudtrail_arn

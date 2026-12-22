@@ -36,3 +36,22 @@ module "foundation" {
   tfstate_kms_key_arn               = var.tfstate_kms_key_arn
   tags                              = var.tags
 }
+
+module "app_deploy_oidc_role" {
+  count  = var.enable_app_deploy_role ? 1 : 0
+  source = "../../modules/app-deploy-oidc-role"
+
+  role_name                  = var.app_deploy_role_name
+  existing_oidc_provider_arn = module.foundation.oidc_provider_arn
+  github_org                 = var.app_github_org
+  github_org_id              = var.app_github_org_id
+  github_repo                = var.app_github_repo
+  github_repo_id             = var.app_github_repo_id
+  allowed_environments       = ["prod"]
+  allowed_branches           = []
+  app_name_prefix            = var.app_name_prefix
+  ecr_repository_arn         = module.foundation.ecr_repository_arn
+  tfstate_bucket_name        = var.tfstate_bucket_name
+  tfstate_kms_key_arn        = var.tfstate_kms_key_arn
+  tags                       = var.tags
+}
