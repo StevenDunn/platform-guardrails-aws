@@ -1,13 +1,13 @@
 # Capability Baseline: OIDC-Authenticated CI `terraform plan` Workflow (`dev`)
 
-- **Status:** Active (verified live E2E against AWS OIDC + remote S3 state in `dev`; merged on `main`)
-- **Related ADRs:** [ADR-0001](../../docs/adr/ADR-0001-harness.md), [ADR-0002](../../docs/adr/ADR-0002-immutable-oidc-subjects.md), [ADR-0004](../../docs/adr/ADR-0004-remote-terraform-state.md), [ADR-0005](../../docs/adr/ADR-0005-ci-terraform-plan-workflow.md)
+- **Status:** Active (verified live E2E against AWS OIDC + remote S3 state in `dev`; extended by [ADR-0011](../../docs/adr/ADR-0011-ci-compliance-finops-and-drift.md) — see [ci-compliance-finops-and-drift.md](ci-compliance-finops-and-drift.md))
+- **Related ADRs:** [ADR-0001](../../docs/adr/ADR-0001-harness.md), [ADR-0002](../../docs/adr/ADR-0002-immutable-oidc-subjects.md), [ADR-0004](../../docs/adr/ADR-0004-remote-terraform-state.md), [ADR-0005](../../docs/adr/ADR-0005-ci-terraform-plan-workflow.md), [ADR-0010](../../docs/adr/ADR-0010-multi-account-workload-foundations.md), [ADR-0011](../../docs/adr/ADR-0011-ci-compliance-finops-and-drift.md)
 - **Implementation:**
-  - GitHub Actions workflow: `.github/workflows/terraform-plan-dev.yml`
-  - Least-privilege IAM policy wiring: `infra/envs/dev/main.tf`, `infra/envs/dev/variables.tf`, `infra/envs/dev/terraform.tfvars.example`
+  - GitHub Actions workflow: `.github/workflows/terraform-plan-dev.yml` + `scripts/ci/render_pr_summary.py`
+  - Least-privilege IAM policy wiring: `infra/modules/workload-foundation/main.tf`, `infra/envs/dev/main.tf`, `infra/envs/dev/variables.tf`, `infra/envs/dev/terraform.tfvars.example`
 
 ## Purpose
-Automatically run read-only, OIDC-authenticated `terraform plan` checks against live `dev` AWS infrastructure on pull requests modifying `infra/envs/dev/**`, `infra/modules/**`, or the workflow itself—surfacing drift and planned changes in `$GITHUB_STEP_SUMMARY` with zero static AWS credentials and strict defense-in-depth IAM boundaries.
+Automatically run read-only, OIDC-authenticated `terraform plan` checks against live `dev` AWS infrastructure on pull requests modifying `infra/envs/dev/**`, `infra/modules/**`, `.tflint.hcl`, `scripts/ci/render_pr_summary.py`, or the workflow itself—publishing unified Plan + Checkov + optional Infracost summaries to a sticky PR comment and `$GITHUB_STEP_SUMMARY` with zero static AWS credentials and strict defense-in-depth IAM boundaries.
 
 ## Workflow Contract (`.github/workflows/terraform-plan-dev.yml`)
 
@@ -15,12 +15,12 @@ Automatically run read-only, OIDC-authenticated `terraform plan` checks against 
 | :--- | :--- | :--- |
 | Triggers | `pull_request` (`branches: [main]`, path-filtered) and `workflow_dispatch` | Never uses `pull_request_target`; runs only when relevant infra or workflow files change. |
 | Fork PR Guard | `if: github.event_name == 'workflow_dispatch' \|\| github.event.pull_request.head.repo.full_name == github.repository` | Safely skips untrusted fork PRs on a public repository. |
-| Permissions | `id-token: write`, `contents: read` | Strict minimum; writes plan output to `$GITHUB_STEP_SUMMARY` without requiring `pull-requests: write`. |
+| Permissions | `id-token: write`, `contents: read`, `pull-requests: write` | `ADR-0011` supersedes `ADR-0005` Decision #4 to allow same-repo sticky PR comments (`contents: write` remains forbidden). |
 | Concurrency | `group: terraform-plan-dev-${{ github.ref }}`, `cancel-in-progress: false` | Prevents mid-plan cancellation from stranding an orphaned S3 `.tflock` lockfile. |
-| AWS Auth | `aws-actions/configure-aws-credentials@v6.3.2` via OIDC (`vars.AWS_OIDC_ROLE_ARN`, `vars.AWS_REGION`) | Short-lived STS session using GitHub immutable OIDC subject claims (`ADR-0002`). |
-| Terraform | `hashicorp/setup-terraform@v3` (`~1.10`, `terraform_wrapper: false`) | Supports `use_lockfile = true` and preserves clean raw stdout/stderr capture. |
+| AWS Auth | `aws-actions/configure-aws-credentials@v6.3.3` via OIDC (`vars.AWS_OIDC_ROLE_ARN`, `vars.AWS_REGION`) | Short-lived STS session using GitHub immutable OIDC subject claims (`ADR-0002`, `ADR-0010`). |
+| Terraform | `hashicorp/setup-terraform@v4` (`~1.10`, `terraform_wrapper: false`) | Supports `use_lockfile = true` and preserves clean raw stdout/stderr capture. |
 | Backend Init | `-backend-config="bucket=${TF_STATE_BUCKET}" -backend-config="region=${AWS_REGION}"` | Matches `ADR-0004` partial backend config with zero hardcoded bucket names. |
-| Execution | `terraform -chdir=infra/envs/dev plan -input=false -no-color -lock-timeout=5m` | Strictly plan-only; never runs `apply` or `destroy`. |
+| Execution | `terraform -chdir=infra/envs/dev plan -input=false -no-color -lock-timeout=5m -out=$RUNNER_TEMP/tfplan.binary` | Strictly plan-only; never runs `apply` or `destroy`, and purges ephemeral plan files on `always()`. |
 
 ### Required GitHub Actions Repository Variables
 - `AWS_OIDC_ROLE_ARN` — ARN of the `dev` GitHub Actions OIDC IAM role (also parsed to derive `TF_VAR_role_name`).

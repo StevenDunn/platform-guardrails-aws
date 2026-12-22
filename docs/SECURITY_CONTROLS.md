@@ -2,7 +2,7 @@
 
 This living document maps the infrastructure guardrails implemented in `platform-guardrails-aws` to **CIS AWS Foundations Benchmark v3.0** controls, Checkov policy checks, and our `$0.00/month` idle cost guardrail strategy. It is updated incrementally as each phase lands.
 
-## Implemented Controls (Phases 1–7a)
+## Implemented Controls (Phases 1–7b)
 
 | CIS Control | Requirement | Implementation | Enforcement / Verification | Live Cost |
 | :--- | :--- | :--- | :--- | :--- |
@@ -24,7 +24,7 @@ This living document maps the infrastructure guardrails implemented in `platform
 | **Multi-Account Foundations** | Isolated `dev`, `staging`, and `prod` member-account stacks with non-overlapping CIDRs and strict environment OIDC boundaries | `infra/modules/workload-foundation` instantiated by `infra/envs/{dev,staging,prod}` (`10.10/16`, `10.20/16`, `10.30/16`, `allowed_account_ids` lock, `prod` restricted exclusively to `:environment:prod`, `ADR-0010`) | `scripts/verify.py` validates all 6 root stacks + Checkov + contract tests | `$0.00/mo` across all 3 workload accounts |
 | **Org / FinOps** | Multi-account isolation, region restriction, sandbox cost ceiling & consolidated budget | `infra/envs/org` (5 member accounts across `Security`/`Workloads`/`Sandbox` OUs, `RestrictAllowedRegions`, `SandboxCostAndScopeGuardrail`, `$5/mo` consolidated `aws_budgets_budget`, `ADR-0006`) | Non-bypassable SCPs + `test_aws_organizations_contract.py` | `$0.00/mo` |
 | **IaC State** | Encrypted, locked, versioned remote Terraform state with shared CMK & per-env prefix/principal isolation | `infra/envs/bootstrap` (`guarded-s3-bucket`, shared `guarded-kms-key` CMK, `account root + aws:PrincipalArn` S3/KMS cross-account policies with `kms:ViaService` & bucket `EncryptionContext`, Terraform `~> 1.10` `use_lockfile = true`, `ADR-0004`, `ADR-0010`) | `test_remote_state_contract.py` + `test_ci_terraform_plan_contract.py` + `.gitignore` | `$1.00/mo` (shared state CMK) |
+| **Continuous Compliance, FinOps & Drift** | Static Terraform/AWS linting, sticky PR plan/policy/cost visibility, and daily out-of-band console drift detection | `.tflint.hcl` (`terraform` `recommended` + `aws` `v0.50.0`), `.github/workflows/terraform-plan-dev.yml` + `scripts/ci/render_pr_summary.py` (Plan + Checkov + optional Infracost), `.github/workflows/drift-detection.yml` + `scripts/ci/render_drift_report.py` (daily dynamic matrix + deduplicated self-closing `drift` Issues, `ADR-0011`) | `scripts/verify.py` (`TFLint Init` + `TFLint Recursive`), live GitHub Actions PR comment & drift runs, `test_ci_compliance_and_drift_contract.py` | `$0.00/mo` |
 
-## Planned Controls (Phases 7b–9)
-- **Continuous Compliance, FinOps & Drift Detection:** `tflint`, sticky PR comments (`terraform plan` + `checkov` + `infracost` monthly delta), and scheduled drift detection opening GitHub Issues in **Phase 7b**.
+## Planned Controls (Phases 8–9)
 - **Ephemeral PR Previews & AI Plan Auditor:** Automated per-PR preview stacks in the `preview` member account with guaranteed auto-destroy + `terraform-plan-auditor` AI skill in **Phases 8–9**.
