@@ -97,3 +97,13 @@ output "cloudtrail_bucket_id" {
   description = "ID of the dev CloudTrail S3 bucket."
   value       = module.foundation.cloudtrail_bucket_id
 }
+
+output "app_deploy_oidc_role_arn" {
+  description = "ARN of the dedicated app-scoped GitHub Actions deploy OIDC role (empty when disabled)."
+  value       = try(module.app_deploy_oidc_role[0].role_arn, "")
+}
+
+output "app_deploy_oidc_effective_subs" {
+  description = "Resolved immutable OIDC subject claims for the app-scoped deploy role."
+  value       = try(module.app_deploy_oidc_role[0].effective_subs, [])
+}
