@@ -363,6 +363,7 @@ data "aws_iam_policy_document" "ci_plan_readonly" {
       "cloudtrail:GetTrail",
       "cloudtrail:GetTrailStatus",
       "cloudtrail:ListTags",
+      "ec2:DescribeVpcAttribute",
       "ecr:DescribeRepositories",
       "ecr:GetLifecyclePolicy",
       "ecr:GetRepositoryPolicy",
@@ -379,6 +380,7 @@ data "aws_iam_policy_document" "ci_plan_readonly" {
     resources = [
       "arn:${local.partition}:access-analyzer:${local.region}:${local.account_id}:analyzer/${var.name_prefix}-*",
       "arn:${local.partition}:cloudtrail:${local.region}:${local.account_id}:trail/${var.name_prefix}-*",
+      "arn:${local.partition}:ec2:${local.region}:${local.account_id}:vpc/*",
       "arn:${local.partition}:ecr:${local.region}:${local.account_id}:repository/${var.name_prefix}-*",
       "arn:${local.partition}:ecs:${local.region}:${local.account_id}:cluster/${var.name_prefix}-*",
       "arn:${local.partition}:ecs:${local.region}:${local.account_id}:service/${var.name_prefix}-*/*",
@@ -406,7 +408,6 @@ data "aws_iam_policy_document" "ci_plan_readonly" {
       "ec2:DescribeSecurityGroups",
       "ec2:DescribeSubnets",
       "ec2:DescribeTags",
-      "ec2:DescribeVpcAttribute",
       "ec2:DescribeVpcEndpoints",
       "ec2:DescribeVpcs",
       "ec2:GetEbsEncryptionByDefault",
