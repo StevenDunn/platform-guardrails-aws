@@ -1,54 +1,102 @@
 # platform-guardrails-aws
 
-AWS platform guardrails infrastructure (Terraform, IAM/OIDC federation, and policy-as-code checks), built on a spec-driven agent harness with deterministic, fail-closed verification gates.
+Production-hardened, multi-account AWS platform foundation and Terraform guardrails repository—combining an AWS Organizations Landing Zone, CIS AWS Foundations Benchmark v3.0 security baselines, zero-static-key GitHub Actions OIDC federation, FinOps cost controls, continuous compliance (`tflint`, Checkov, Infracost), and automated multi-account drift detection.
+
+Built on a spec-driven agent engineering contract (`AGENTS.md`, `docs/adr/`, `specs/`) synced with `agent-harness@v0.1.2` and enforced by fail-closed deterministic verification gates.
+
+## Multi-Account Architecture
+
+```text
+AWS Organizations (Management Account)
+├── infra/envs/bootstrap   → Remote Terraform state S3 bucket (native .tflock) + 1 shared CMK ($1/mo)
+├── infra/envs/org         → OUs, 5 member accounts, 4 non-bypassable Deny SCPs, $5/mo consolidated budget
+│
+├── Security OU
+│   └── infra/envs/security  → Centralized CIS security baseline + SSE-S3 server access logging
+│
+├── Workloads OU
+│   ├── NonProd OU
+│   │   ├── infra/envs/dev     (10.10.0.0/16) → Isolated workload foundation + dev OIDC plan/drift role
+│   │   └── infra/envs/staging (10.20.0.0/16) → Isolated workload foundation + staging OIDC drift role
+│   └── Prod OU
+│       └── infra/envs/prod    (10.30.0.0/16) → Isolated workload foundation + environment-only prod OIDC role
+│
+└── Sandbox OU
+    └── preview account      → Dedicated member account provisioned for ephemeral PR preview stacks (next)
+```
+
+All six root environments (`bootstrap`, `org`, `security`, `dev`, `staging`, `prod`) are **live in AWS**, isolated behind non-overlapping VPC CIDRs, `allowed_account_ids` provider safety locks, and single-hop cross-account S3/KMS remote state grants (`ADR-0010`).
+
+## Reusable Guarded Terraform Modules (`infra/modules/`)
+
+| Module | Guardrails & Key Controls | Reference |
+| :--- | :--- | :--- |
+| [`github-oidc-role`](infra/modules/github-oidc-role/) | Short-lived GitHub Actions OIDC federation pinned to immutable repository/org IDs, branch/environment/PR claims, zero static IAM keys | [ADR-0002](docs/adr/ADR-0002-immutable-oidc-subjects.md), [ADR-0009](docs/adr/ADR-0009-guarded-ecs-ecr-and-oidc-environments.md) |
+| [`guarded-s3-bucket`](infra/modules/guarded-s3-bucket/) | Block Public Access (`all = true`), `BucketOwnerEnforced`, TLS-only policy, versioning, SSE-KMS (`aws:kms` + Bucket Keys), noncurrent lifecycle expiry, fail-safe `force_destroy = false` | [ADR-0003](docs/adr/ADR-0003-guarded-s3-bucket.md) |
+| [`org-scp-guardrails`](infra/modules/org-scp-guardrails/) | Four `Deny`-only SCPs: prevent leaving org & root usage, restrict AWS regions, protect CloudTrail/EBS/S3/Access Analyzer baselines, enforce sandbox cost ceiling | [ADR-0006](docs/adr/ADR-0006-aws-organizations-landing-zone.md) |
+| [`guarded-kms-key`](infra/modules/guarded-kms-key/) | Symmetric CMK with mandatory automatic rotation (`enable_key_rotation = true`), 7–30 day deletion window, explicit least-privilege key policy & optional extra policy merge | [ADR-0007](docs/adr/ADR-0007-aws-security-baseline.md), [ADR-0010](docs/adr/ADR-0010-multi-account-workload-foundations.md) |
+| [`aws-security-baseline`](infra/modules/aws-security-baseline/) | Multi-region CloudTrail to encrypted S3, account S3 Block Public Access, default EBS encryption, strong IAM password policy, IAM Access Analyzer, plus opt-in GuardDuty/Security Hub/Config/CW Logs toggles (`false` by default) | [ADR-0007](docs/adr/ADR-0007-aws-security-baseline.md) |
+| [`guarded-vpc`](infra/modules/guarded-vpc/) | 3-tier subnets (`public`, `private_app`, `private_data`), `map_public_ip_on_launch = false`, CIS 5.4 empty default security group, free S3/DynamoDB Gateway Endpoints & DB subnet group, opt-in NAT/Interface Endpoints/Flow Logs (`false` by default) | [ADR-0008](docs/adr/ADR-0008-guarded-vpc-and-security-group.md) |
+| [`guarded-security-group`](infra/modules/guarded-security-group/) | Standalone ingress/egress rules, SG-to-SG & prefix-list support, fail-closed public CIDR validation blocking `0.0.0.0/0` and `::/0` on management/data ports (`22`, `3389`, `5432`, `6379`, `3306`, `27017`) | [ADR-0008](docs/adr/ADR-0008-guarded-vpc-and-security-group.md) |
+| [`guarded-ecr-repo`](infra/modules/guarded-ecr-repo/) | Hardcoded `IMMUTABLE` image tags, `scan_on_push = true`, AES256 (`$0/mo`) default + opt-in KMS CMK, bounded lifecycle retention, optional org/principal pull policy | [ADR-0009](docs/adr/ADR-0009-guarded-ecs-ecr-and-oidc-environments.md) |
+| [`guarded-ecs-fargate`](infra/modules/guarded-ecs-fargate/) | Fargate-only cluster (`desired_count = 0` & Container Insights `false` idle defaults), non-root `65532:65532` (rejects `root`/`0`), `readonlyRootFilesystem = true`, `privileged = false`, dropped `ALL` caps (`add = []`), private-only ENIs, separated execution/task IAM roles with confused-deputy conditions, `ECS`/`CODE_DEPLOY` support | [ADR-0009](docs/adr/ADR-0009-guarded-ecs-ecr-and-oidc-environments.md) |
+| [`workload-foundation`](infra/modules/workload-foundation/) | Composable 6-layer account foundation wiring `aws-security-baseline`, `guarded-vpc`, `guarded-security-group`, `guarded-ecr-repo`, `guarded-ecs-fargate`, and `github-oidc-role` with a metadata-only read-only CI plan IAM policy | [ADR-0010](docs/adr/ADR-0010-multi-account-workload-foundations.md) |
+
+See [`docs/SECURITY_CONTROLS.md`](docs/SECURITY_CONTROLS.md) for the complete mapping to **CIS AWS Foundations Benchmark v3.0** controls and Checkov checks.
+
+## CI/CD, Compliance, FinOps & Drift Automation (`.github/workflows/`)
+
+| Workflow | Trigger | What It Enforces |
+| :--- | :--- | :--- |
+| [`verify.yml`](.github/workflows/verify.yml) | Push (`main`), all PRs, manual | Runs `python3 scripts/verify.py`: hardcoded-secret scan, JSON hook validation, ADR index check, `pytest` (including 93 native offline `terraform test` assertions), `terraform fmt`/`init`/`validate` across all 6 root stacks, `tflint --init && tflint --recursive` (`.tflint.hcl` Terraform `recommended` + pinned `aws` `v0.50.0`), and Checkov policy checks |
+| [`terraform-plan-dev.yml`](.github/workflows/terraform-plan-dev.yml) | Same-repo PRs touching `dev`/modules/CI, manual | OIDC-authenticated read-only `terraform plan` against live `dev` state + Checkov JSON summary + live Infracost monthly cost estimate/delta (gracefully skipped if `INFRACOST_API_KEY` is absent), upserting a single sticky PR comment (`scripts/ci/render_pr_summary.py`) with zero plan artifacts uploaded |
+| [`drift-detection.yml`](.github/workflows/drift-detection.yml) | Daily cron (`13:00 UTC`), manual | Dynamic `discover` → `drift` matrix running live read-only `terraform plan -detailed-exitcode` in parallel across `dev`, `staging`, and `prod` via environment-scoped OIDC roles; opens/updates one deduplicated `drift`-labeled GitHub Issue per environment (`scripts/ci/render_drift_report.py`) and auto-closes it when drift clears |
+| [`oidc-e2e-test.yml`](.github/workflows/oidc-e2e-test.yml) | Manual (`workflow_dispatch`) | Verifies live GitHub OIDC JWT exchange with AWS STS (`aws sts get-caller-identity`) |
+
+## Cost Guardrails
+
+- **Live Monthly Baseline:** **`$1.00/month`** total approved recurring spend (one shared `guarded-kms-key` CMK in `infra/envs/bootstrap` enabling single-hop cross-account S3 state encryption).
+- **Idle Workload Cost:** **`$0.00/month`** across `dev`, `staging`, `prod`, and `security`.
+- **Paid Service Toggles:** NAT Gateways, Interface VPC Endpoints, VPC Flow Logs, GuardDuty, Security Hub, AWS Config, CloudWatch Logs CloudTrail streaming, ECS Container Insights, and running Fargate tasks (`desired_count = 0`) all default off/`0` and are verified both enabled and disabled via offline `terraform test`.
+- **Billing Guardrail:** `$5.00/month` consolidated AWS Budget (`aws_budgets_budget`) in `infra/envs/org` plus a non-bypassable `SandboxCostAndScopeGuardrail` SCP on the `Sandbox` OU.
 
 ## Repository Structure
 
 ```text
 .
-├── AGENTS.md                        # Root engineering contract (<150 lines)
-├── CLAUDE.md -> AGENTS.md           # Symlink for Claude Code
-├── GEMINI.md -> AGENTS.md           # Symlink for agy / Gemini CLI
-├── .gemini/
-│   └── hooks.json                   # Pre/post-tool guardrail hooks for agy
-├── .claude/
-│   └── settings.json                # Mirror permissions & hooks for Claude Code
-├── .github/
-│   └── workflows/
-│       └── verify.yml               # CI enforcement running scripts/verify.py
-├── skills/                          # Progressive-disclosure domain workflows (agentskills.io)
-│   └── terraform-guardrails/
-│       └── SKILL.md
-├── specs/
-│   ├── capabilities/                # Living system baselines
-│   └── changes/                     # Active delta specs & execution plans
+├── AGENTS.md                        # Root engineering contract (symlinked to CLAUDE.md & GEMINI.md)
+├── .tflint.hcl                      # Terraform recommended + pinned AWS v0.50.0 static lint rules
+├── .gemini/hooks.json               # Pre/post-tool safety hooks (blocks destructive apply/destroy & static IAM keys)
+├── .claude/settings.json            # Mirror permissions & hooks for Claude Code
+├── .github/workflows/               # verify.yml, terraform-plan-dev.yml, drift-detection.yml, oidc-e2e-test.yml
 ├── docs/
-│   └── adr/
-│       ├── INDEX.md                 # Append-only Architecture Decision Record index
-│       └── ADR-0001-harness.md
+│   ├── SECURITY_CONTROLS.md         # CIS AWS Foundations Benchmark v3.0 controls matrix
+│   └── adr/                         # Append-only Architecture Decision Records (ADR-0001 through ADR-0011)
+├── infra/
+│   ├── envs/                        # Live root stacks: bootstrap, org, security, dev, staging, prod
+│   └── modules/                     # 10 reusable guarded Terraform modules + offline *.tftest.hcl suites
 ├── scripts/
-│   └── verify.py                    # Single-command deterministic verification gate
-├── infra/                           # Terraform environments (envs/) & reusable modules (modules/)
-└── tests/                           # Automated test suite (pytest)
+│   ├── verify.py                    # Single-command fail-closed deterministic verification gate
+│   └── ci/                          # Deterministic Markdown renderers for PR summaries & drift Issues
+├── skills/                          # Progressive-disclosure domain workflows (terraform-guardrails)
+├── specs/
+│   ├── capabilities/                # Living system baselines (10 capability specs)
+│   └── changes/                     # Active & historical change plans (Plan Before Edit)
+└── tests/                           # 11 pytest suites (contract tests, renderer unit tests, Terraform test runners)
 ```
 
-## Core Operating Principles
+## Local Verification & Workflow
 
-* **Single Root Contract (`AGENTS.md`):** Shared instructions symlinked to `CLAUDE.md` and `GEMINI.md` so both CLIs follow identical rules without duplicating context.
-* **Plan Before Edit (`specs/`):** Write or update a delta spec in `specs/changes/<slug>.md` with target files, invariants, and teardown/rollback steps before modifying code.
-* **Append-Only Decisions (`docs/adr/`):** Log architectural choices in `docs/adr/INDEX.md` before implementation. Accepted ADRs are immutable; supersede rather than overwrite.
-* **Progressive Disclosure (`skills/`):** Keep domain-specific rules (such as `skills/terraform-guardrails/SKILL.md`) out of the root prompt until a task matches.
-* **Fail-Closed Gates (`scripts/verify.py` + hooks):** Block destructive commands (`terraform apply -auto-approve`, `terraform destroy -auto-approve`, static IAM key creation) pre-execution and run secret scans, config validation, ADR checks, `terraform fmt`/`validate`, `checkov`, and `pytest` automatically after edits and in CI.
-
-## Local Workflow
-
-1. Write or update the active plan in `specs/changes/<slug>.md`.
-2. Record any architectural decision in `docs/adr/` and register it in `docs/adr/INDEX.md`.
-3. Implement infrastructure under `infra/envs/<env>/` and `infra/modules/<name>/` with tests in `tests/`.
-4. Run the verification gate before committing:
+1. Write or update a change plan in `specs/changes/<slug>.md` (and register architectural decisions in `docs/adr/INDEX.md` before implementation).
+2. Run the fail-closed verification gate locally before committing:
 
 ```bash
 python3 scripts/verify.py
 ```
 
-Gates execute cheapest-first and skip optional toolchains (`infra/`, `tests/`) until matching files exist in those directories.
+3. Open pull requests as drafts (`gh pr create --draft`) so `Deterministic Verification Gate` and `Terraform Plan (dev)` (sticky Plan + Checkov + Infracost summary) run before review. Human-in-the-loop applies use local `*.tfvars` (gitignored) and `OrganizationAccountAccessRole` assumption per member account.
+
+## Next on the Roadmap
+
+- **Ephemeral PR Preview Environments (`ADR-0012`):** Isolated per-PR `infra/envs/preview/` stacks in the `preview` AWS Organizations member account, opt-in via PR label, guaranteed auto-destroy on PR close/unlabel, and a scheduled janitor sweeper to guarantee `$0.00/mo` idle spend.
+- **Terraform Plan Auditor Skill (`ADR-0013`):** Deterministic `skills/terraform-plan-auditor/` analyzer inspecting `terraform show -json tfplan` to flag destructive replacements, overly broad security group CIDRs, IAM wildcards, public S3 exposure, and unexpected idle-cost resources.

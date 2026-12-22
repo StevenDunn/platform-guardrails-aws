@@ -289,8 +289,8 @@ def render_pr_summary(
         lines.extend(
             [
                 "> **FinOps note:** Infracost was skipped because `INFRACOST_API_KEY` is not set in repository secrets. "
-                "To enable automated monthly cost deltas, run `infracost auth login` and save the key via "
-                "`infracost configure get api_key | gh secret set INFRACOST_API_KEY`.",
+                "To enable automated monthly cost deltas, copy your API key from Infracost Cloud "
+                "(Org Settings → API key) and save it via `gh secret set INFRACOST_API_KEY`.",
                 "",
             ]
         )
