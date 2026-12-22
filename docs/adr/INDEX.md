@@ -14,3 +14,4 @@
 | [ADR-0010](ADR-0010-multi-account-workload-foundations.md) | Accepted | Isolated Multi-Account Workload Foundations (`dev`, `staging`, `prod`) & Shared-CMK Cross-Account State Access | 2026-12-21 |
 | [ADR-0011](ADR-0011-ci-compliance-finops-and-drift.md) | Accepted | Continuous Compliance (`tflint`, Checkov), FinOps Cost Deltas (Infracost) & Scheduled Drift Detection | 2026-12-22 |
 | [ADR-0012](ADR-0012-ephemeral-pr-preview-environments.md) | Accepted | Automated Ephemeral PR Preview Environments & Scheduled Orphan Janitor | 2026-12-22 |
+| [ADR-0013](ADR-0013-terraform-plan-auditor-skill.md) | Accepted | Deterministic `terraform-plan-auditor` AI Skill & PR Plan Risk Gate | 2026-12-22 |
