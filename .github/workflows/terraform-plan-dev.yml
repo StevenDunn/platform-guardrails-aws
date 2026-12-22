@@ -8,6 +8,7 @@ on:
       - "infra/modules/**"
       - ".tflint.hcl"
       - "scripts/ci/render_pr_summary.py"
+      - "skills/terraform-plan-auditor/**"
       - ".github/workflows/terraform-plan-dev.yml"
   workflow_dispatch:
 
@@ -196,6 +197,29 @@ jobs:
             echo "status=error" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Run Terraform Plan Risk Audit
+        id: plan_audit
+        run: |
+          if [ "${{ steps.plan.outputs.has_plan_json }}" != "true" ]; then
+            echo "critical_count=0" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          AUDIT_JSON="${RUNNER_TEMP}/plan-audit.json"
+          python3 skills/terraform-plan-auditor/scripts/audit_plan.py \
+            --plan-json "${RUNNER_TEMP}/tfplan.json" \
+            --format json \
+            --output "${AUDIT_JSON}" \
+            --fail-on none
+          CRITICAL_COUNT=$(python3 - "${AUDIT_JSON}" <<'PYEOF'
+          import json, sys
+          from pathlib import Path
+
+          data = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          print(int((data.get("summary") or {}).get("critical", 0)))
+          PYEOF
+          )
+          echo "critical_count=${CRITICAL_COUNT}" >> "$GITHUB_OUTPUT"
+
       - name: Render Unified PR Summary
         env:
           PLAN_EXIT: ${{ steps.plan.outputs.exit_code }}
@@ -216,6 +240,9 @@ jobs:
           fi
           if [ -f "${RUNNER_TEMP}/infracost.json" ]; then
             ARGS+=(--infracost-json "${RUNNER_TEMP}/infracost.json")
+          fi
+          if [ -f "${RUNNER_TEMP}/plan-audit.json" ]; then
+            ARGS+=(--plan-audit-json "${RUNNER_TEMP}/plan-audit.json")
           fi
           python3 scripts/ci/render_pr_summary.py "${ARGS[@]}"
           cat "${RUNNER_TEMP}/pr-summary.md" >> "$GITHUB_STEP_SUMMARY"
@@ -255,12 +282,13 @@ jobs:
 
       - name: Clean up ephemeral plan files
         if: always()
-        run: rm -f "${RUNNER_TEMP}/tfplan.binary" "${RUNNER_TEMP}/tfplan.json"
+        run: rm -f "${RUNNER_TEMP}/tfplan.binary" "${RUNNER_TEMP}/tfplan.json" "${RUNNER_TEMP}/plan-audit.json"
 
       - name: Enforce fail-closed gates
         env:
           PLAN_EXIT: ${{ steps.plan.outputs.exit_code }}
           CHECKOV_FAILED: ${{ steps.checkov.outputs.failed_count }}
+          PLAN_AUDIT_CRITICAL: ${{ steps.plan_audit.outputs.critical_count }}
         run: |
           STATUS=0
           if [ "${PLAN_EXIT}" -ne 0 ]; then
@@ -269,6 +297,10 @@ jobs:
           fi
           if [ "${CHECKOV_FAILED}" -ne 0 ]; then
             echo "::error::Checkov reported ${CHECKOV_FAILED} policy failure(s)/parsing error(s)"
+            STATUS=1
+          fi
+          if [ "${PLAN_AUDIT_CRITICAL}" -ne 0 ]; then
+            echo "::error::Terraform Plan Risk Audit reported ${PLAN_AUDIT_CRITICAL} CRITICAL finding(s)"
             STATUS=1
           fi
           exit "${STATUS}"
