@@ -69,3 +69,22 @@ def test_validate_json_configs_flags_malformed_json(
     errors = verify.validate_json_configs()
     assert len(errors) == 1
     assert ".gemini/hooks.json" in errors[0]
+
+
+def test_scan_secrets_flags_temp_aws_and_github_tokens(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    temp_aws_key = "ASIA" + "1" * 16
+    classic_gh = "ghp_" + "a" * 36
+    fine_gh = "github_pat_" + "B" * 24
+    (tmp_path / "leaks.txt").write_text(
+        f"{temp_aws_key}\n{classic_gh}\n{fine_gh}\n",
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(tmp_path)
+
+    hits = verify.scan_secrets()
+    assert len(hits) == 3
+    assert any("leaks.txt:1" in h for h in hits)
+    assert any("leaks.txt:2" in h for h in hits)
+    assert any("leaks.txt:3" in h for h in hits)
