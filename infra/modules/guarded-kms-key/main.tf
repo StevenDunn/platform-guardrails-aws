@@ -7,6 +7,8 @@ data "aws_iam_policy_document" "key_policy" {
   #checkov:skip=CKV_AWS_111:KMS resource key policy requires Resource '*' (AWS KMS syntax for self-reference on key creation).
   #checkov:skip=CKV_AWS_356:KMS resource key policy requires Resource '*' per AWS KMS specification; key policy applies strictly to this key.
 
+  source_policy_documents = var.additional_policy_json != "" ? [var.additional_policy_json] : []
+
   statement {
     sid       = "EnableRootAccountPermissions"
     effect    = "Allow"

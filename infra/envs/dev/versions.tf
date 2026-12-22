@@ -16,7 +16,13 @@ terraform {
 }
 
 provider "aws" {
-  region = var.aws_region
+  region              = var.aws_region
+  allowed_account_ids = var.target_account_id != "" ? [var.target_account_id] : null
+
+  assume_role {
+    role_arn     = var.assume_role_arn != "" ? var.assume_role_arn : null
+    session_name = var.assume_role_arn != "" ? "terraform-dev-foundation" : null
+  }
 
   default_tags {
     tags = {

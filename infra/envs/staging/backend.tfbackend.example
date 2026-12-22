@@ -1,0 +1,5 @@
+# Copy to backend.tfbackend (gitignored) and pass via:
+#   terraform -chdir=infra/envs/staging init -backend-config=backend.tfbackend
+
+bucket = "<globally-unique-tfstate-bucket-name>"
+region = "us-east-1"
