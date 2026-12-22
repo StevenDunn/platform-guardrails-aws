@@ -1,0 +1,334 @@
+name: Drift Detection
+
+on:
+  schedule:
+    - cron: "0 13 * * *"
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment to check for drift
+        required: false
+        default: all
+        type: choice
+        options:
+          - all
+          - dev
+          - staging
+          - prod
+
+permissions:
+  id-token: write # Required for GitHub OIDC JWT minting and sts:AssumeRoleWithWebIdentity
+  contents: read
+  issues: write # Manage deduplicated drift-detection GitHub Issues
+
+jobs:
+  discover:
+    name: Discover configured environments
+    runs-on: ubuntu-latest
+    outputs:
+      environments: ${{ steps.select.outputs.environments }}
+    steps:
+      - name: Select configured environments
+        id: select
+        env:
+          REQUESTED_ENV: ${{ inputs.environment || 'all' }}
+          DEV_ROLE_ARN: ${{ vars.AWS_OIDC_ROLE_ARN }}
+          STAGING_ROLE_ARN: ${{ vars.STAGING_OIDC_ROLE_ARN }}
+          PROD_ROLE_ARN: ${{ vars.PROD_OIDC_ROLE_ARN }}
+        run: |
+          python3 - <<'PYEOF'
+          import json, os, sys
+
+          requested = os.environ["REQUESTED_ENV"]
+          roles = {
+              "dev": ("AWS_OIDC_ROLE_ARN", os.environ.get("DEV_ROLE_ARN", "").strip()),
+              "staging": ("STAGING_OIDC_ROLE_ARN", os.environ.get("STAGING_ROLE_ARN", "").strip()),
+              "prod": ("PROD_OIDC_ROLE_ARN", os.environ.get("PROD_ROLE_ARN", "").strip()),
+          }
+
+          if requested == "all":
+              selected = [env for env, (_, arn) in roles.items() if arn]
+              if not selected:
+                  print("::error::No environment OIDC role variables are configured (expected AWS_OIDC_ROLE_ARN, STAGING_OIDC_ROLE_ARN, or PROD_OIDC_ROLE_ARN).")
+                  sys.exit(1)
+          else:
+              var_name, arn = roles[requested]
+              if not arn:
+                  print(f"::error::Environment '{requested}' is not configured; set GitHub Actions variable {var_name}.")
+                  sys.exit(1)
+              selected = [requested]
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"environments={json.dumps(selected)}\n")
+          print(f"Selected drift-detection environments: {selected}")
+          PYEOF
+
+  drift:
+    name: Drift Check (${{ matrix.environment }})
+    needs: discover
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: ${{ fromJson(needs.discover.outputs.environments) }}
+    environment: ${{ matrix.environment }}
+    concurrency:
+      group: terraform-drift-${{ matrix.environment }}
+      cancel-in-progress: false # Never cancel mid-plan to avoid stranding S3 .tflock lockfiles
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Resolve environment variables
+        id: env_config
+        env:
+          TARGET_ENV: ${{ matrix.environment }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          DEV_ROLE_ARN: ${{ vars.AWS_OIDC_ROLE_ARN }}
+          DEV_CLOUDTRAIL_BUCKET: ${{ vars.DEV_CLOUDTRAIL_BUCKET }}
+          DEV_ACCESS_LOGS_BUCKET: ${{ vars.DEV_ACCESS_LOGS_BUCKET }}
+          STAGING_ROLE_ARN: ${{ vars.STAGING_OIDC_ROLE_ARN }}
+          STAGING_CLOUDTRAIL_BUCKET: ${{ vars.STAGING_CLOUDTRAIL_BUCKET }}
+          STAGING_ACCESS_LOGS_BUCKET: ${{ vars.STAGING_ACCESS_LOGS_BUCKET }}
+          PROD_ROLE_ARN: ${{ vars.PROD_OIDC_ROLE_ARN }}
+          PROD_CLOUDTRAIL_BUCKET: ${{ vars.PROD_CLOUDTRAIL_BUCKET }}
+          PROD_ACCESS_LOGS_BUCKET: ${{ vars.PROD_ACCESS_LOGS_BUCKET }}
+        run: |
+          case "${TARGET_ENV}" in
+            dev)
+              ROLE_ARN="${DEV_ROLE_ARN}"
+              CLOUDTRAIL_BUCKET="${DEV_CLOUDTRAIL_BUCKET}"
+              ACCESS_LOGS_BUCKET="${DEV_ACCESS_LOGS_BUCKET}"
+              ;;
+            staging)
+              ROLE_ARN="${STAGING_ROLE_ARN}"
+              CLOUDTRAIL_BUCKET="${STAGING_CLOUDTRAIL_BUCKET}"
+              ACCESS_LOGS_BUCKET="${STAGING_ACCESS_LOGS_BUCKET}"
+              ;;
+            prod)
+              ROLE_ARN="${PROD_ROLE_ARN}"
+              CLOUDTRAIL_BUCKET="${PROD_CLOUDTRAIL_BUCKET}"
+              ACCESS_LOGS_BUCKET="${PROD_ACCESS_LOGS_BUCKET}"
+              ;;
+            *)
+              echo "::error::Unsupported environment: ${TARGET_ENV}"
+              exit 1
+              ;;
+          esac
+
+          for required_pair in "ROLE_ARN:${ROLE_ARN}" "AWS_REGION:${AWS_REGION}" "TF_STATE_BUCKET:${TF_STATE_BUCKET}"; do
+            key="${required_pair%%:*}"
+            val="${required_pair#*:}"
+            if [ -z "${val}" ]; then
+              echo "::error::Missing required GitHub Actions variable for ${TARGET_ENV}: ${key}"
+              exit 1
+            fi
+          done
+
+          {
+            echo "role_arn=${ROLE_ARN}"
+            echo "cloudtrail_bucket=${CLOUDTRAIL_BUCKET}"
+            echo "access_logs_bucket=${ACCESS_LOGS_BUCKET}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Configure AWS credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@v6.3.3
+        with:
+          role-to-assume: ${{ steps.env_config.outputs.role_arn }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "~1.10"
+          terraform_wrapper: false
+
+      - name: Terraform Init (${{ matrix.environment }})
+        env:
+          TARGET_ENV: ${{ matrix.environment }}
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+        run: |
+          terraform -chdir="infra/envs/${TARGET_ENV}" init \
+            -input=false \
+            -no-color \
+            -backend-config="bucket=${TF_STATE_BUCKET}" \
+            -backend-config="region=${AWS_REGION}"
+
+      - name: Terraform Plan (${{ matrix.environment }}, drift check)
+        id: plan
+        env:
+          TARGET_ENV: ${{ matrix.environment }}
+          ROLE_ARN: ${{ steps.env_config.outputs.role_arn }}
+          CLOUDTRAIL_BUCKET: ${{ steps.env_config.outputs.cloudtrail_bucket }}
+          ACCESS_LOGS_BUCKET: ${{ steps.env_config.outputs.access_logs_bucket }}
+          TF_VAR_aws_region: ${{ vars.AWS_REGION }}
+          TF_VAR_create_oidc_provider: "true"
+          TF_VAR_github_org: ${{ github.repository_owner }}
+          TF_VAR_github_org_id: ${{ github.repository_owner_id }}
+          TF_VAR_github_repo: ${{ github.event.repository.name }}
+          TF_VAR_github_repo_id: ${{ github.event.repository.id }}
+          TF_VAR_tfstate_bucket_name: ${{ vars.TF_STATE_BUCKET }}
+          TF_VAR_tfstate_kms_key_arn: ${{ vars.TF_STATE_KMS_KEY_ARN }}
+          TF_VAR_cloudtrail_bucket_name: ${{ steps.env_config.outputs.cloudtrail_bucket }}
+          TF_VAR_access_logs_bucket_name: ${{ steps.env_config.outputs.access_logs_bucket }}
+        run: |
+          export TF_VAR_role_name="${ROLE_ARN##*/}"
+          if [ -n "${CLOUDTRAIL_BUCKET}" ]; then
+            export TF_VAR_enable_cloudtrail="true"
+          else
+            export TF_VAR_enable_cloudtrail="false"
+          fi
+
+          PLAN_BIN="${RUNNER_TEMP}/tfplan.binary"
+          PLAN_TXT="${RUNNER_TEMP}/plan.txt"
+          PLAN_JSON="${RUNNER_TEMP}/tfplan.json"
+
+          set +e
+          terraform -chdir="infra/envs/${TARGET_ENV}" plan \
+            -detailed-exitcode \
+            -input=false \
+            -no-color \
+            -lock-timeout=5m \
+            -out="${PLAN_BIN}" > "${PLAN_TXT}" 2>&1
+          PLAN_EXIT=$?
+          set -e
+
+          cat "${PLAN_TXT}"
+          echo "exit_code=${PLAN_EXIT}" >> "$GITHUB_OUTPUT"
+
+          if [ "${PLAN_EXIT}" -eq 2 ] && [ -f "${PLAN_BIN}" ]; then
+            terraform -chdir="infra/envs/${TARGET_ENV}" show -json "${PLAN_BIN}" > "${PLAN_JSON}"
+          fi
+
+      - name: Render Drift Report
+        env:
+          TARGET_ENV: ${{ matrix.environment }}
+          PLAN_EXIT: ${{ steps.plan.outputs.exit_code }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          ARGS=(
+            --environment "${TARGET_ENV}"
+            --exit-code "${PLAN_EXIT}"
+            --plan-text "${RUNNER_TEMP}/plan.txt"
+            --run-url "${RUN_URL}"
+            --output "${RUNNER_TEMP}/drift-report.md"
+          )
+          if [ -f "${RUNNER_TEMP}/tfplan.json" ]; then
+            ARGS+=(--plan-json "${RUNNER_TEMP}/tfplan.json")
+          fi
+          python3 scripts/ci/render_drift_report.py "${ARGS[@]}"
+          cat "${RUNNER_TEMP}/drift-report.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Manage Deduplicated Drift Issue
+        uses: actions/github-script@v9
+        env:
+          TARGET_ENV: ${{ matrix.environment }}
+          PLAN_EXIT: ${{ steps.plan.outputs.exit_code }}
+          REPORT_FILE: ${{ runner.temp }}/drift-report.md
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        with:
+          script: |
+            const fs = require("fs");
+            const envName = process.env.TARGET_ENV;
+            const exitCode = Number(process.env.PLAN_EXIT);
+            const reportBody = fs.readFileSync(process.env.REPORT_FILE, "utf8");
+            const marker = `<!-- platform-guardrails-drift:${envName} -->`;
+            const { owner, repo } = context.repo;
+
+            // Ensure the drift label exists without failing if already present
+            try {
+              await github.rest.issues.createLabel({
+                owner,
+                repo,
+                name: "drift",
+                color: "d93f0b",
+                description: "Out-of-band Terraform infrastructure drift or drift-check failure",
+              });
+            } catch (err) {
+              if (err.status !== 422) {
+                throw err;
+              }
+            }
+
+            const openIssues = await github.paginate(github.rest.issues.listForRepo, {
+              owner,
+              repo,
+              state: "open",
+              labels: "drift",
+              per_page: 100,
+            });
+            const existing = openIssues.find(
+              (issue) => !issue.pull_request && typeof issue.body === "string" && issue.body.includes(marker)
+            );
+
+            if (exitCode === 0) {
+              if (existing) {
+                await github.rest.issues.createComment({
+                  owner,
+                  repo,
+                  issue_number: existing.number,
+                  body: reportBody,
+                });
+                await github.rest.issues.update({
+                  owner,
+                  repo,
+                  issue_number: existing.number,
+                  state: "closed",
+                  state_reason: "completed",
+                });
+                core.info(`Closed resolved drift issue #${existing.number} for ${envName}.`);
+              } else {
+                core.info(`No drift detected in ${envName} and no open drift issue.`);
+              }
+              return;
+            }
+
+            const title =
+              exitCode === 2
+                ? `[Drift] Terraform drift detected in \`${envName}\``
+                : `[Drift] Terraform drift check failed in \`${envName}\``;
+
+            if (existing) {
+              await github.rest.issues.update({
+                owner,
+                repo,
+                issue_number: existing.number,
+                title,
+                body: reportBody,
+              });
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: existing.number,
+                body: `Updated from latest drift-detection run (exit code \`${exitCode}\`): ${process.env.RUN_URL}`,
+              });
+              core.info(`Updated existing drift issue #${existing.number} for ${envName}.`);
+            } else {
+              const created = await github.rest.issues.create({
+                owner,
+                repo,
+                title,
+                body: reportBody,
+                labels: ["drift"],
+              });
+              core.info(`Created drift issue #${created.data.number} for ${envName}.`);
+            }
+
+      - name: Clean up ephemeral plan files
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/tfplan.binary" "${RUNNER_TEMP}/tfplan.json"
+
+      - name: Fail job on drift or plan error
+        env:
+          TARGET_ENV: ${{ matrix.environment }}
+          PLAN_EXIT: ${{ steps.plan.outputs.exit_code }}
+        run: |
+          if [ "${PLAN_EXIT}" -eq 2 ]; then
+            echo "::error::Terraform drift detected in ${TARGET_ENV}; see the drift GitHub Issue and workflow summary."
+            exit 1
+          elif [ "${PLAN_EXIT}" -ne 0 ]; then
+            echo "::error::Terraform drift check failed in ${TARGET_ENV} with exit code ${PLAN_EXIT}."
+            exit 1
+          fi

@@ -35,18 +35,18 @@ def test_ci_terraform_plan_workflow_triggers_and_security_controls() -> None:
     assert "pull_request_target" not in workflow, "never use pull_request_target on public repo"
     assert "github.event.pull_request.head.repo.full_name == github.repository" in workflow
 
-    # Minimal permissions (no pull-requests: write or contents: write)
+    # Minimal permissions (ADR-0011 supersedes ADR-0005 #4 to allow same-repo sticky PR comments)
     assert "id-token: write" in workflow
     assert "contents: read" in workflow
     assert "contents: write" not in workflow
-    assert "pull-requests: write" not in workflow
+    assert "pull-requests: write" in workflow
 
     # Lock-safe concurrency prevents orphaned .tflock objects
     assert "cancel-in-progress: false" in workflow
 
     # OIDC auth + Terraform 1.10 + single-hop S3 backend init + read-only plan + step summary
-    assert "aws-actions/configure-aws-credentials@v6.3.2" in workflow
-    assert "hashicorp/setup-terraform@v3" in workflow
+    assert "aws-actions/configure-aws-credentials@v6.3.3" in workflow
+    assert "hashicorp/setup-terraform@v4" in workflow
     assert 'terraform_version: "~1.10"' in workflow
     assert "terraform_wrapper: false" in workflow
     assert "${{ vars.AWS_OIDC_ROLE_ARN }}" in workflow
