@@ -241,6 +241,31 @@ def test_render_pr_summary_handles_failed_plan_and_truncates_oversized_output() 
     assert len(body) <= 60_000
 
 
+def test_render_pr_summary_zero_change_infracost_breakdown(tmp_path: Path) -> None:
+    mod = _load_module("render_pr_summary", PR_RENDERER_PATH)
+
+    breakdown_json = tmp_path / "infracost.json"
+    breakdown_json.write_text(
+        json.dumps({"currency": "USD", "totalMonthlyCost": "0", "projects": []}),
+        encoding="utf-8",
+    )
+
+    body = mod.render_pr_summary(
+        environment="dev",
+        plan_exit_code=0,
+        plan_text="No changes. Your infrastructure matches the configuration.",
+        plan_counts=None,
+        checkov=None,
+        infracost_status="ok",
+        infracost=mod.parse_infracost_json(breakdown_json),
+    )
+
+    assert "Pass (no changes)" in body
+    assert "$0.00/mo total ($0.00/mo delta)" in body
+    assert "- **Baseline:** $0.00/mo (USD)" in body
+    assert "- **Planned:** $0.00/mo (USD)" in body
+
+
 def test_render_drift_report_handles_drift_error_and_resolution(tmp_path: Path) -> None:
     mod = _load_module("render_drift_report", DRIFT_RENDERER_PATH)
 
