@@ -13,6 +13,7 @@ MAX_PLAN_CHARS = 32_000
 MAX_BODY_CHARS = 60_000
 MAX_FAILED_CHECKS_DISPLAYED = 25
 MAX_COST_RESOURCES_DISPLAYED = 15
+MAX_AUDIT_FINDINGS_DISPLAYED = 25
 
 
 @dataclass(frozen=True)
@@ -44,6 +45,37 @@ class InfracostSummary:
     planned_monthly: float
     diff_monthly: float
     changed_resources: tuple[tuple[str, float], ...]
+
+
+@dataclass(frozen=True)
+class PlanAuditSummary:
+    total: int
+    critical: int
+    high: int
+    medium: int
+    resources_audited: int
+    findings: tuple[dict[str, Any], ...]
+
+
+def parse_plan_audit_json(audit_json_path: Path | None) -> PlanAuditSummary | None:
+    if audit_json_path is None or not audit_json_path.is_file():
+        return None
+    try:
+        data = json.loads(audit_json_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    summary = data.get("summary") or {}
+    findings = tuple(item for item in (data.get("findings") or []) if isinstance(item, dict))
+    return PlanAuditSummary(
+        total=int(summary.get("total", len(findings))),
+        critical=int(summary.get("critical", 0)),
+        high=int(summary.get("high", 0)),
+        medium=int(summary.get("medium", 0)),
+        resources_audited=int(summary.get("resources_audited", 0)),
+        findings=findings,
+    )
 
 
 def marker_for(environment: str) -> str:
@@ -200,6 +232,7 @@ def render_pr_summary(
     checkov: CheckovSummary | None,
     infracost_status: str,
     infracost: InfracostSummary | None,
+    plan_audit: PlanAuditSummary | None = None,
     run_url: str = "",
 ) -> str:
     lines: list[str] = [
@@ -244,6 +277,23 @@ def render_pr_summary(
     else:
         cost_status = "Unavailable (see workflow logs)"
 
+    if plan_audit is None:
+        if plan_exit_code == 0 and (plan_counts is None or not plan_counts.has_changes):
+            audit_status = "Pass (no planned changes to audit)"
+        else:
+            audit_status = "Skipped (plan JSON unavailable)"
+    elif plan_audit.critical > 0:
+        audit_status = (
+            f"Failed (`{plan_audit.critical}` critical, `{plan_audit.high}` high, "
+            f"`{plan_audit.medium}` medium)"
+        )
+    elif plan_audit.total > 0:
+        audit_status = (
+            f"Review (`0` critical, `{plan_audit.high}` high, `{plan_audit.medium}` medium)"
+        )
+    else:
+        audit_status = f"Pass (`0` findings across `{plan_audit.resources_audited}` planned change(s))"
+
     lines.extend(
         [
             "| Gate | Status |",
@@ -251,9 +301,31 @@ def render_pr_summary(
             f"| **Terraform Plan (`{environment}`)** | {plan_status} |",
             f"| **Checkov Policy (`infra/`)** | {checkov_status} |",
             f"| **Infracost Monthly Estimate** | {cost_status} |",
+            f"| **Plan Risk Audit** | {audit_status} |",
             "",
         ]
     )
+
+    if plan_audit is not None and plan_audit.findings:
+        lines.extend(
+            [
+                "### Plan Risk Audit Findings",
+                "",
+                "| Rule | Severity | Action | Resource | Finding |",
+                "| :--- | :--- | :--- | :--- | :--- |",
+            ]
+        )
+        for item in plan_audit.findings[:MAX_AUDIT_FINDINGS_DISPLAYED]:
+            rule_id = _escape_cell(item.get("rule_id", "TPA"))
+            severity = _escape_cell(item.get("severity", "INFO"))
+            action = _escape_cell(item.get("action", ""))
+            address = _escape_cell(item.get("address", "<unknown>"))
+            message = _escape_cell(item.get("message", ""))
+            lines.append(f"| `{rule_id}` | **{severity}** | `{action}` | `{address}` | {message} |")
+        if len(plan_audit.findings) > MAX_AUDIT_FINDINGS_DISPLAYED:
+            remaining = len(plan_audit.findings) - MAX_AUDIT_FINDINGS_DISPLAYED
+            lines.append(f"\n_Showing first {MAX_AUDIT_FINDINGS_DISPLAYED} findings ({remaining} more in workflow logs)._")
+        lines.append("")
 
     if plan_counts and plan_counts.destructive_addresses:
         lines.append("### Destructive Changes Detected")
@@ -351,6 +423,7 @@ def main() -> int:
         default="skipped",
     )
     parser.add_argument("--infracost-json", type=Path, default=None)
+    parser.add_argument("--plan-audit-json", type=Path, default=None)
     parser.add_argument("--run-url", default="")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
@@ -364,6 +437,7 @@ def main() -> int:
         checkov=parse_checkov_json(args.checkov_json),
         infracost_status=args.infracost_status,
         infracost=parse_infracost_json(args.infracost_json) if args.infracost_status == "ok" else None,
+        plan_audit=parse_plan_audit_json(args.plan_audit_json),
         run_url=args.run_url,
     )
     args.output.write_text(body, encoding="utf-8")
