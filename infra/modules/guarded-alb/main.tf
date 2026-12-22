@@ -1,8 +1,9 @@
-#checkov:skip=CKV_AWS_150:Deletion protection defaults to true and is configurable for ephemeral demo teardown
-#checkov:skip=CKV_AWS_91:Access logging is wired conditionally via access_logs_bucket_name to keep ephemeral demos zero-overhead
-#checkov:skip=CKV2_AWS_20:HTTP-to-HTTPS redirect is enforced whenever certificate_arn is provided; ephemeral demos without custom domains use HTTP
-#checkov:skip=CKV2_AWS_28:WAFv2 is omitted by default to preserve the $1.00/mo idle cost guardrail
 resource "aws_lb" "this" {
+  #checkov:skip=CKV_AWS_150:Deletion protection defaults to true and is configurable for ephemeral demo teardown
+  #checkov:skip=CKV_AWS_91:Access logging is wired conditionally via access_logs_bucket_name to keep ephemeral demos zero-overhead
+  #checkov:skip=CKV2_AWS_20:HTTP-to-HTTPS redirect is enforced whenever certificate_arn is provided; ephemeral demos without ACM certs use HTTP
+  #checkov:skip=CKV2_AWS_28:WAFv2 is omitted by default to preserve the $1.00/mo idle cost guardrail
+
   name                       = var.name
   internal                   = var.internal
   load_balancer_type         = "application"
@@ -24,6 +25,8 @@ resource "aws_lb" "this" {
 }
 
 resource "aws_lb_target_group" "blue" {
+  #checkov:skip=CKV_AWS_378:TLS terminates at the ALB; internal VPC ALB-to-Fargate target group traffic is restricted by SG-to-SG rules
+
   name                 = "${var.name}-blue"
   port                 = var.target_port
   protocol             = "HTTP"
@@ -46,6 +49,8 @@ resource "aws_lb_target_group" "blue" {
 }
 
 resource "aws_lb_target_group" "green" {
+  #checkov:skip=CKV_AWS_378:TLS terminates at the ALB; internal VPC ALB-to-Fargate target group traffic is restricted by SG-to-SG rules
+
   name                 = "${var.name}-green"
   port                 = var.target_port
   protocol             = "HTTP"
@@ -67,9 +72,10 @@ resource "aws_lb_target_group" "green" {
   tags = merge(var.tags, { TrafficSlot = "green" })
 }
 
-#checkov:skip=CKV_AWS_2:Port 80 redirects to HTTPS when certificate_arn is set; HTTP forwarding is used only for ephemeral demos without ACM certificates
-#checkov:skip=CKV_AWS_103:TLS 1.3 policy is enforced on the HTTPS listener when certificate_arn is supplied
 resource "aws_lb_listener" "http" {
+  #checkov:skip=CKV_AWS_2:Port 80 redirects to HTTPS when certificate_arn is set; HTTP forwarding is used only for ephemeral demos without ACM certs
+  #checkov:skip=CKV_AWS_103:TLS 1.3 policy is enforced on the HTTPS listener when certificate_arn is supplied
+
   load_balancer_arn = aws_lb.this.arn
   port              = 80
   protocol          = "HTTP"

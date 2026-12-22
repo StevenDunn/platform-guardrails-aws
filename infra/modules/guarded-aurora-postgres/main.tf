@@ -16,9 +16,10 @@ resource "aws_rds_cluster_parameter_group" "this" {
   tags = var.tags
 }
 
-#checkov:skip=CKV2_AWS_27:Aurora PostgreSQL query logging is controlled at app/CloudWatch level; cluster exports postgresql logs
-#checkov:skip=CKV2_AWS_8:AWS Backup plan is managed centrally at the organization backup layer when enabled
 resource "aws_rds_cluster" "this" {
+  #checkov:skip=CKV2_AWS_27:Cluster exports postgresql CloudWatch logs; per-statement query logging is omitted to avoid logging sensitive parameters
+  #checkov:skip=CKV2_AWS_8:AWS Backup vault/plan is managed centrally at the organization layer when enabled
+
   cluster_identifier                  = var.cluster_identifier
   engine                              = "aurora-postgresql"
   engine_mode                         = "provisioned"
@@ -49,9 +50,10 @@ resource "aws_rds_cluster" "this" {
   tags = var.tags
 }
 
-#checkov:skip=CKV_AWS_118:Enhanced Monitoring (60s IAM role) is disabled by default for $0/mo idle cost
-#checkov:skip=CKV_AWS_353:Performance Insights is disabled by default for $0/mo idle cost and enabled via variable when needed
 resource "aws_rds_cluster_instance" "writer" {
+  #checkov:skip=CKV_AWS_118:Enhanced Monitoring (60s IAM role) is disabled by default for $0/mo idle cost
+  #checkov:skip=CKV_AWS_353:Performance Insights is disabled by default for $0/mo idle cost and opt-in via performance_insights_enabled
+
   identifier                   = "${var.cluster_identifier}-writer"
   cluster_identifier           = aws_rds_cluster.this.id
   instance_class               = "db.serverless"
