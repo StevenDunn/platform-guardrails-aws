@@ -1,0 +1,4 @@
+# Copy to backend.tfbackend (gitignored) and run:
+#   terraform -chdir=infra/envs/preview-bootstrap init -backend-config=backend.tfbackend
+bucket = "<globally-unique-tfstate-bucket-name>"
+region = "us-east-1"

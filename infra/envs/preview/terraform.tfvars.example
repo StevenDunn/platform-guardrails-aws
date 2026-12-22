@@ -1,0 +1,7 @@
+# Copy to terraform.tfvars (gitignored) for local testing, or pass -var="pr_number=<N>" in CI.
+
+pr_number         = 1
+aws_region        = "us-east-1"
+target_account_id = "<preview-account-id>"
+assume_role_arn   = "arn:aws:iam::<preview-account-id>:role/OrganizationAccountAccessRole"
+desired_count     = 0
