@@ -21,6 +21,12 @@ workload_state_principals = {
     oidc_role_name = "github-actions-prod-plan"
     state_key      = "prod/terraform.tfstate"
   }
+  preview = {
+    account_id        = "<preview-account-id>"
+    oidc_role_name    = "github-actions-preview-deployer"
+    state_key         = "previews/*"
+    allow_state_write = true
+  }
 }
 
 # Optional overrides:

@@ -1,0 +1,340 @@
+name: Ephemeral PR Preview Environment
+
+on:
+  pull_request:
+    types: [labeled, unlabeled, synchronize, reopened, closed]
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Lifecycle action to run
+        required: true
+        default: deploy
+        type: choice
+        options:
+          - deploy
+          - destroy
+      pr_number:
+        description: Target pull request number (1-99999)
+        required: true
+        type: string
+
+permissions:
+  id-token: write # Required for GitHub OIDC JWT minting (environment: preview)
+  contents: read
+  pull-requests: write # Upsert sticky preview status comment on same-repo PRs
+
+concurrency:
+  group: preview-pr-${{ github.event.pull_request.number || inputs.pr_number }}
+  cancel-in-progress: false # Never cancel mid-apply or mid-destroy to prevent orphaned resources or .tflock locks
+
+jobs:
+  deploy:
+    name: Deploy PR Preview
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.action == 'deploy') ||
+      (
+        github.event_name == 'pull_request' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        (
+          (github.event.action == 'labeled' && github.event.label.name == 'preview') ||
+          ((github.event.action == 'synchronize' || github.event.action == 'reopened') && contains(github.event.pull_request.labels.*.name, 'preview'))
+        )
+      )
+    environment: preview
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Validate inputs and Actions variables
+        id: ctx
+        env:
+          RAW_PR: ${{ github.event.pull_request.number || inputs.pr_number }}
+          PREVIEW_OIDC_ROLE_ARN: ${{ vars.PREVIEW_OIDC_ROLE_ARN }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+        run: |
+          if ! [[ "${RAW_PR}" =~ ^[1-9][0-9]{0,4}$ ]]; then
+            echo "::error::Invalid pull request number: ${RAW_PR}"
+            exit 1
+          fi
+          for var_name in PREVIEW_OIDC_ROLE_ARN AWS_REGION TF_STATE_BUCKET; do
+            if [ -z "${!var_name}" ]; then
+              echo "::error::Missing required GitHub Actions variable: ${var_name}"
+              exit 1
+            fi
+          done
+          echo "pr_number=${RAW_PR}" >> "$GITHUB_OUTPUT"
+          echo "state_key=previews/pr-${RAW_PR}/terraform.tfstate" >> "$GITHUB_OUTPUT"
+
+      - name: Configure AWS credentials via OIDC (preview)
+        uses: aws-actions/configure-aws-credentials@v6.3.3
+        with:
+          role-to-assume: ${{ vars.PREVIEW_OIDC_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "~1.10"
+          terraform_wrapper: false
+
+      - name: Terraform Init (preview)
+        env:
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          STATE_KEY: ${{ steps.ctx.outputs.state_key }}
+        run: |
+          terraform -chdir=infra/envs/preview init \
+            -input=false \
+            -no-color \
+            -backend-config="bucket=${TF_STATE_BUCKET}" \
+            -backend-config="region=${AWS_REGION}" \
+            -backend-config="key=${STATE_KEY}"
+
+      - name: Terraform Plan & Apply (saved plan, no auto-approve)
+        id: tf_apply
+        env:
+          PR_NUMBER: ${{ steps.ctx.outputs.pr_number }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+        run: |
+          PLAN_FILE="${RUNNER_TEMP}/preview.tfplan"
+          terraform -chdir=infra/envs/preview plan \
+            -input=false \
+            -no-color \
+            -lock-timeout=5m \
+            -var="pr_number=${PR_NUMBER}" \
+            -var="aws_region=${AWS_REGION}" \
+            -out="${PLAN_FILE}"
+          terraform -chdir=infra/envs/preview apply \
+            -input=false \
+            -no-color \
+            -lock-timeout=5m \
+            "${PLAN_FILE}"
+          terraform -chdir=infra/envs/preview output -json > "${RUNNER_TEMP}/outputs.json"
+
+      - name: Render Preview Status Comment
+        if: always() && steps.ctx.outputs.pr_number != ''
+        env:
+          PR_NUMBER: ${{ steps.ctx.outputs.pr_number }}
+          APPLY_OUTCOME: ${{ steps.tf_apply.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ "${APPLY_OUTCOME}" = "success" ]; then
+            STATUS="deployed"
+          else
+            STATUS="failed"
+          fi
+          ARGS=(
+            --pr-number "${PR_NUMBER}"
+            --status "${STATUS}"
+            --run-url "${RUN_URL}"
+            --output "${RUNNER_TEMP}/preview-comment.md"
+          )
+          if [ -f "${RUNNER_TEMP}/outputs.json" ]; then
+            ARGS+=(--outputs-json "${RUNNER_TEMP}/outputs.json")
+          fi
+          python3 scripts/ci/render_preview_comment.py "${ARGS[@]}"
+          cat "${RUNNER_TEMP}/preview-comment.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upsert Sticky Preview PR Comment
+        if: always() && steps.ctx.outputs.pr_number != ''
+        uses: actions/github-script@v9
+        env:
+          PR_NUMBER: ${{ steps.ctx.outputs.pr_number }}
+          COMMENT_FILE: ${{ runner.temp }}/preview-comment.md
+        with:
+          script: |
+            const fs = require("fs");
+            const prNumber = Number(process.env.PR_NUMBER);
+            if (!fs.existsSync(process.env.COMMENT_FILE)) {
+              return;
+            }
+            const marker = `<!-- platform-guardrails-preview:pr-${prNumber} -->`;
+            const body = fs.readFileSync(process.env.COMMENT_FILE, "utf8");
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: prNumber,
+              per_page: 100,
+            });
+            const existing = comments.find((c) => typeof c.body === "string" && c.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: prNumber,
+                body,
+              });
+            }
+
+      - name: Clean up ephemeral plan files
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/preview.tfplan" "${RUNNER_TEMP}/outputs.json"
+
+  destroy:
+    name: Destroy PR Preview
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.action == 'destroy') ||
+      (
+        github.event_name == 'pull_request' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        vars.PREVIEW_OIDC_ROLE_ARN != '' &&
+        (
+          (github.event.action == 'unlabeled' && github.event.label.name == 'preview') ||
+          github.event.action == 'closed'
+        )
+      )
+    environment: preview
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Validate inputs and Actions variables
+        id: ctx
+        env:
+          RAW_PR: ${{ github.event.pull_request.number || inputs.pr_number }}
+          PREVIEW_OIDC_ROLE_ARN: ${{ vars.PREVIEW_OIDC_ROLE_ARN }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+        run: |
+          if ! [[ "${RAW_PR}" =~ ^[1-9][0-9]{0,4}$ ]]; then
+            echo "::error::Invalid pull request number: ${RAW_PR}"
+            exit 1
+          fi
+          for var_name in PREVIEW_OIDC_ROLE_ARN AWS_REGION TF_STATE_BUCKET; do
+            if [ -z "${!var_name}" ]; then
+              echo "::error::Missing required GitHub Actions variable: ${var_name}"
+              exit 1
+            fi
+          done
+          echo "pr_number=${RAW_PR}" >> "$GITHUB_OUTPUT"
+          echo "state_key=previews/pr-${RAW_PR}/terraform.tfstate" >> "$GITHUB_OUTPUT"
+
+      - name: Configure AWS credentials via OIDC (preview)
+        uses: aws-actions/configure-aws-credentials@v6.3.3
+        with:
+          role-to-assume: ${{ vars.PREVIEW_OIDC_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Check whether preview remote state exists
+        id: state_check
+        env:
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          STATE_KEY: ${{ steps.ctx.outputs.state_key }}
+        run: |
+          if aws s3api head-object --bucket "${TF_STATE_BUCKET}" --key "${STATE_KEY}" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "No preview state found at s3://${TF_STATE_BUCKET}/${STATE_KEY}; nothing to destroy."
+          fi
+
+      - name: Set up Terraform
+        if: steps.state_check.outputs.exists == 'true'
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "~1.10"
+          terraform_wrapper: false
+
+      - name: Terraform Init & Destroy (saved plan, no auto-approve)
+        id: tf_destroy
+        if: steps.state_check.outputs.exists == 'true'
+        env:
+          PR_NUMBER: ${{ steps.ctx.outputs.pr_number }}
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          STATE_KEY: ${{ steps.ctx.outputs.state_key }}
+        run: |
+          DESTROY_PLAN="${RUNNER_TEMP}/destroy.tfplan"
+          terraform -chdir=infra/envs/preview init \
+            -input=false \
+            -no-color \
+            -backend-config="bucket=${TF_STATE_BUCKET}" \
+            -backend-config="region=${AWS_REGION}" \
+            -backend-config="key=${STATE_KEY}"
+          terraform -chdir=infra/envs/preview plan \
+            -destroy \
+            -input=false \
+            -no-color \
+            -lock-timeout=5m \
+            -var="pr_number=${PR_NUMBER}" \
+            -var="aws_region=${AWS_REGION}" \
+            -out="${DESTROY_PLAN}"
+          terraform -chdir=infra/envs/preview apply \
+            -input=false \
+            -no-color \
+            -lock-timeout=5m \
+            "${DESTROY_PLAN}"
+          aws s3api delete-object \
+            --bucket "${TF_STATE_BUCKET}" \
+            --key "${STATE_KEY}"
+
+      - name: Render Destroy Status Comment
+        if: always() && steps.state_check.outputs.exists == 'true'
+        env:
+          PR_NUMBER: ${{ steps.ctx.outputs.pr_number }}
+          DESTROY_OUTCOME: ${{ steps.tf_destroy.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ "${DESTROY_OUTCOME}" = "success" ]; then
+            STATUS="destroyed"
+          else
+            STATUS="failed"
+          fi
+          python3 scripts/ci/render_preview_comment.py \
+            --pr-number "${PR_NUMBER}" \
+            --status "${STATUS}" \
+            --run-url "${RUN_URL}" \
+            --output "${RUNNER_TEMP}/preview-comment.md"
+          cat "${RUNNER_TEMP}/preview-comment.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upsert Sticky Preview PR Comment
+        if: always() && steps.state_check.outputs.exists == 'true'
+        uses: actions/github-script@v9
+        env:
+          PR_NUMBER: ${{ steps.ctx.outputs.pr_number }}
+          COMMENT_FILE: ${{ runner.temp }}/preview-comment.md
+        with:
+          script: |
+            const fs = require("fs");
+            const prNumber = Number(process.env.PR_NUMBER);
+            if (!fs.existsSync(process.env.COMMENT_FILE)) {
+              return;
+            }
+            const marker = `<!-- platform-guardrails-preview:pr-${prNumber} -->`;
+            const body = fs.readFileSync(process.env.COMMENT_FILE, "utf8");
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: prNumber,
+              per_page: 100,
+            });
+            const existing = comments.find((c) => typeof c.body === "string" && c.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: prNumber,
+                body,
+              });
+            }
+
+      - name: Clean up ephemeral plan files
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/destroy.tfplan"

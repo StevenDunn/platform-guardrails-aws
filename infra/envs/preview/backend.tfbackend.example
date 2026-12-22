@@ -1,0 +1,8 @@
+# Copy to backend.tfbackend (gitignored) or pass -backend-config flags per PR:
+#   terraform -chdir=infra/envs/preview init \
+#     -backend-config="bucket=<globally-unique-tfstate-bucket-name>" \
+#     -backend-config="region=us-east-1" \
+#     -backend-config="key=previews/pr-<pr-number>/terraform.tfstate"
+bucket = "<globally-unique-tfstate-bucket-name>"
+region = "us-east-1"
+key    = "previews/pr-1/terraform.tfstate"

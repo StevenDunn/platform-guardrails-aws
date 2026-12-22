@@ -1,0 +1,313 @@
+name: Preview Environment Janitor
+
+on:
+  schedule:
+    - cron: "30 13 * * *"
+  workflow_dispatch:
+    inputs:
+      max_age_hours:
+        description: Maximum preview age in hours before forced teardown
+        required: false
+        default: "72"
+        type: string
+      dry_run:
+        description: Report stale previews without destroying resources
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  id-token: write # Required for GitHub OIDC JWT minting (environment: preview)
+  contents: read
+  pull-requests: write # Update sticky preview comments when sweeping stale stacks
+  issues: write # Open or update a deduplicated issue if a teardown fails
+
+concurrency:
+  group: preview-janitor
+  cancel-in-progress: false
+
+jobs:
+  janitor:
+    name: Sweep Stale PR Previews
+    if: vars.PREVIEW_OIDC_ROLE_ARN != ''
+    environment: preview
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Verify required Actions variables
+        env:
+          PREVIEW_OIDC_ROLE_ARN: ${{ vars.PREVIEW_OIDC_ROLE_ARN }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+        run: |
+          for var_name in PREVIEW_OIDC_ROLE_ARN AWS_REGION TF_STATE_BUCKET; do
+            if [ -z "${!var_name}" ]; then
+              echo "::error::Missing required GitHub Actions variable: ${var_name}"
+              exit 1
+            fi
+          done
+
+      - name: Configure AWS credentials via OIDC (preview)
+        uses: aws-actions/configure-aws-credentials@v6.3.3
+        with:
+          role-to-assume: ${{ vars.PREVIEW_OIDC_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "~1.10"
+          terraform_wrapper: false
+
+      - name: List preview state objects in S3
+        env:
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+        run: |
+          aws s3api list-objects-v2 \
+            --bucket "${TF_STATE_BUCKET}" \
+            --prefix "previews/" \
+            --output json > "${RUNNER_TEMP}/s3-objects.json"
+
+      - name: Fetch PR metadata for discovered preview states
+        uses: actions/github-script@v9
+        env:
+          S3_OBJECTS_FILE: ${{ runner.temp }}/s3-objects.json
+          PR_META_FILE: ${{ runner.temp }}/pr-metadata.json
+        with:
+          script: |
+            const fs = require("fs");
+            const raw = JSON.parse(fs.readFileSync(process.env.S3_OBJECTS_FILE, "utf8"));
+            const contents = Array.isArray(raw.Contents) ? raw.Contents : [];
+            const prRe = /^previews\/pr-(\d+)\/terraform\.tfstate$/;
+            const prNumbers = new Set();
+            for (const obj of contents) {
+              const m = typeof obj.Key === "string" ? obj.Key.match(prRe) : null;
+              if (m) {
+                prNumbers.add(Number(m[1]));
+              }
+            }
+            const metadata = {};
+            for (const prNumber of prNumbers) {
+              try {
+                const resp = await github.rest.pulls.get({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  pull_number: prNumber,
+                });
+                metadata[String(prNumber)] = {
+                  state: resp.data.state,
+                  labels: resp.data.labels.map((l) => l.name),
+                  updated_at: resp.data.updated_at,
+                };
+              } catch (err) {
+                if (err.status === 404) {
+                  metadata[String(prNumber)] = null;
+                } else {
+                  throw err;
+                }
+              }
+            }
+            fs.writeFileSync(process.env.PR_META_FILE, JSON.stringify(metadata, null, 2));
+
+      - name: Classify stale previews
+        env:
+          MAX_AGE_HOURS: ${{ inputs.max_age_hours || '72' }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        run: |
+          ARGS=(
+            --s3-objects-json "${RUNNER_TEMP}/s3-objects.json"
+            --pr-metadata-json "${RUNNER_TEMP}/pr-metadata.json"
+            --max-age-hours "${MAX_AGE_HOURS}"
+            --output-json "${RUNNER_TEMP}/janitor-plan.json"
+            --summary-md "${RUNNER_TEMP}/janitor-summary.md"
+          )
+          if [ "${DRY_RUN}" = "true" ]; then
+            ARGS+=(--dry-run)
+          fi
+          python3 scripts/ci/preview_janitor.py "${ARGS[@]}"
+          cat "${RUNNER_TEMP}/janitor-summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Sweep stale preview environments
+        id: sweep
+        env:
+          DRY_RUN: ${{ inputs.dry_run || false }}
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+        run: |
+          if [ "${DRY_RUN}" = "true" ]; then
+            echo '{"destroyed": [], "failed": []}' > "${RUNNER_TEMP}/janitor-results.json"
+            echo "failed_count=0" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          python3 - <<'PYEOF'
+          import json, os, subprocess
+          from pathlib import Path
+
+          runner_temp = Path(os.environ["RUNNER_TEMP"])
+          bucket = os.environ["TF_STATE_BUCKET"]
+          region = os.environ["AWS_REGION"]
+          plan = json.loads((runner_temp / "janitor-plan.json").read_text(encoding="utf-8"))
+
+          destroyed = []
+          failed = []
+          for entry in plan.get("stale") or []:
+              pr_num = int(entry["pr_number"])
+              state_key = entry["state_key"]
+              reason = entry["reason"]
+              destroy_plan = runner_temp / f"janitor-{pr_num}.tfplan"
+              try:
+                  subprocess.run(
+                      [
+                          "terraform", "-chdir=infra/envs/preview", "init",
+                          "-reconfigure", "-input=false", "-no-color",
+                          f"-backend-config=bucket={bucket}",
+                          f"-backend-config=region={region}",
+                          f"-backend-config=key={state_key}",
+                      ],
+                      check=True,
+                  )
+                  subprocess.run(
+                      [
+                          "terraform", "-chdir=infra/envs/preview", "plan",
+                          "-destroy", "-input=false", "-no-color", "-lock-timeout=5m",
+                          f"-var=pr_number={pr_num}",
+                          f"-var=aws_region={region}",
+                          f"-out={destroy_plan}",
+                      ],
+                      check=True,
+                  )
+                  subprocess.run(
+                      [
+                          "terraform", "-chdir=infra/envs/preview", "apply",
+                          "-input=false", "-no-color", "-lock-timeout=5m",
+                          str(destroy_plan),
+                      ],
+                      check=True,
+                  )
+                  subprocess.run(
+                      ["aws", "s3api", "delete-object", "--bucket", bucket, "--key", state_key],
+                      check=True,
+                  )
+                  destroyed.append({"pr_number": pr_num, "state_key": state_key, "reason": reason})
+              except subprocess.CalledProcessError as exc:
+                  failed.append({"pr_number": pr_num, "state_key": state_key, "reason": reason, "exit_code": exc.returncode})
+              finally:
+                  if destroy_plan.exists():
+                      destroy_plan.unlink()
+
+          (runner_temp / "janitor-results.json").write_text(
+              json.dumps({"destroyed": destroyed, "failed": failed}, indent=2) + "\n",
+              encoding="utf-8",
+          )
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"failed_count={len(failed)}\n")
+          PYEOF
+
+      - name: Update PR comments and report janitor failures
+        if: always()
+        uses: actions/github-script@v9
+        env:
+          RESULTS_FILE: ${{ runner.temp }}/janitor-results.json
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        with:
+          script: |
+            const fs = require("fs");
+            const { execFileSync } = require("child_process");
+            if (!fs.existsSync(process.env.RESULTS_FILE)) {
+              return;
+            }
+            const results = JSON.parse(fs.readFileSync(process.env.RESULTS_FILE, "utf8"));
+            const { owner, repo } = context.repo;
+
+            for (const item of results.destroyed || []) {
+              const prNumber = Number(item.pr_number);
+              const outFile = `${process.env.RUNNER_TEMP}/janitor-comment-${prNumber}.md`;
+              execFileSync("python3", [
+                "scripts/ci/render_preview_comment.py",
+                "--pr-number", String(prNumber),
+                "--status", "janitor_destroyed",
+                "--reason", String(item.reason || "stale"),
+                "--run-url", process.env.RUN_URL,
+                "--output", outFile,
+              ]);
+              const body = fs.readFileSync(outFile, "utf8");
+              const marker = `<!-- platform-guardrails-preview:pr-${prNumber} -->`;
+              try {
+                const comments = await github.paginate(github.rest.issues.listComments, {
+                  owner,
+                  repo,
+                  issue_number: prNumber,
+                  per_page: 100,
+                });
+                const existing = comments.find((c) => typeof c.body === "string" && c.body.includes(marker));
+                if (existing) {
+                  await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+                } else {
+                  await github.rest.issues.createComment({ owner, repo, issue_number: prNumber, body });
+                }
+              } catch (err) {
+                core.warning(`Could not update PR #${prNumber} comment: ${err.message}`);
+              }
+            }
+
+            const failed = results.failed || [];
+            if (failed.length > 0) {
+              try {
+                await github.rest.issues.createLabel({
+                  owner,
+                  repo,
+                  name: "preview-janitor",
+                  color: "b60205",
+                  description: "Scheduled ephemeral preview teardown failure requiring manual review",
+                });
+              } catch (err) {
+                if (err.status !== 422) {
+                  throw err;
+                }
+              }
+              const marker = "<!-- platform-guardrails-preview-janitor -->";
+              const lines = [
+                marker,
+                "## Ephemeral Preview Janitor Failure",
+                "",
+                `One or more stale preview stacks failed to destroy cleanly in ${process.env.RUN_URL}:`,
+                "",
+                ...failed.map((f) => `- PR \`#${f.pr_number}\` (\`${f.state_key}\`, reason: \`${f.reason}\`, exit code \`${f.exit_code}\`)`),
+              ];
+              const issueBody = lines.join("\n") + "\n";
+              const openIssues = await github.paginate(github.rest.issues.listForRepo, {
+                owner,
+                repo,
+                state: "open",
+                labels: "preview-janitor",
+                per_page: 100,
+              });
+              const existing = openIssues.find((i) => !i.pull_request && typeof i.body === "string" && i.body.includes(marker));
+              if (existing) {
+                await github.rest.issues.update({ owner, repo, issue_number: existing.number, body: issueBody });
+              } else {
+                await github.rest.issues.create({
+                  owner,
+                  repo,
+                  title: "[Janitor] Failed to destroy stale preview environment(s)",
+                  body: issueBody,
+                  labels: ["preview-janitor"],
+                });
+              }
+            }
+
+      - name: Clean up ephemeral plan files
+        if: always()
+        run: rm -f "${RUNNER_TEMP}"/janitor-*.tfplan
+
+      - name: Fail job if any janitor teardown failed
+        env:
+          FAILED_COUNT: ${{ steps.sweep.outputs.failed_count }}
+        run: |
+          if [ "${FAILED_COUNT}" != "0" ]; then
+            echo "::error::Preview janitor failed to destroy ${FAILED_COUNT} stale stack(s)."
+            exit 1
+          fi
