@@ -50,11 +50,16 @@ See [`docs/SECURITY_CONTROLS.md`](docs/SECURITY_CONTROLS.md) for the complete ma
 | Workflow | Trigger | What It Enforces |
 | :--- | :--- | :--- |
 | [`verify.yml`](.github/workflows/verify.yml) | Push (`main`), all PRs, manual | Runs `python3 scripts/verify.py`: hardcoded-secret scan, JSON hook validation, ADR index check, `pytest` (including 93 native offline `terraform test` assertions), `terraform fmt`/`init`/`validate` across all 8 root stacks, `tflint --init && tflint --recursive` (`.tflint.hcl` Terraform `recommended` + pinned `aws` `v0.50.0`), and Checkov policy checks |
-| [`terraform-plan-dev.yml`](.github/workflows/terraform-plan-dev.yml) | Same-repo PRs touching `dev`/modules/CI, manual | OIDC-authenticated read-only `terraform plan` against live `dev` state + Checkov JSON summary + live Infracost monthly cost estimate/delta (gracefully skipped if `INFRACOST_API_KEY` is absent), upserting a single sticky PR comment (`scripts/ci/render_pr_summary.py`) with zero plan artifacts uploaded |
+| [`terraform-plan-dev.yml`](.github/workflows/terraform-plan-dev.yml) | Same-repo PRs touching `dev`/modules/CI/auditor, manual | OIDC-authenticated read-only `terraform plan` against live `dev` state + Checkov JSON summary + live Infracost monthly cost estimate/delta + deterministic **Plan Risk Audit** (`skills/terraform-plan-auditor/scripts/audit_plan.py`), upserting a single 4-gate sticky PR comment (`scripts/ci/render_pr_summary.py`) and failing closed on `CRITICAL` plan risks |
 | [`drift-detection.yml`](.github/workflows/drift-detection.yml) | Daily cron (`13:00 UTC`), manual | Dynamic `discover` → `drift` matrix running live read-only `terraform plan -detailed-exitcode` in parallel across `dev`, `staging`, and `prod` via environment-scoped OIDC roles; opens/updates one deduplicated `drift`-labeled GitHub Issue per environment (`scripts/ci/render_drift_report.py`) and auto-closes it when drift clears |
 | [`preview-environment.yml`](.github/workflows/preview-environment.yml) | Same-repo PR `preview` label / unlabel / close, manual | Opt-in isolated PR preview deploy & guaranteed auto-destroy in the `preview` Sandbox OU account via `environment: preview` OIDC and saved plan files (no `-auto-approve`), upserting a sticky PR status comment (`scripts/ci/render_preview_comment.py`) and deleting empty S3 state keys on teardown |
 | [`preview-janitor.yml`](.github/workflows/preview-janitor.yml) | Daily cron (`13:30 UTC`), manual (`dry_run` supported) | Scans `previews/pr-*/terraform.tfstate` in S3 via `scripts/ci/preview_janitor.py`, destroys closed, unlabeled, or >72h TTL-expired preview stacks, updates PR comments, and opens a deduplicated Issue if any teardown fails |
 | [`oidc-e2e-test.yml`](.github/workflows/oidc-e2e-test.yml) | Manual (`workflow_dispatch`) | Verifies live GitHub OIDC JWT exchange with AWS STS (`aws sts get-caller-identity`) |
+
+## AI-Assisted Engineering Skills (`skills/`)
+
+- [`skills/terraform-guardrails/SKILL.md`](skills/terraform-guardrails/SKILL.md) — Progressive-disclosure workflow enforcing OIDC-only auth, least-privilege IAM, tagging, module layout, and Checkov discipline.
+- [`skills/terraform-plan-auditor/SKILL.md`](skills/terraform-plan-auditor/SKILL.md) + [`audit_plan.py`](skills/terraform-plan-auditor/scripts/audit_plan.py) — Deterministic analyzer inspecting `terraform show -json <tfplan>` across rules `TPA-001`–`TPA-010` (destructive replacements, public SG CIDRs, IAM wildcards & trust policies, static keys, S3/KMS/CloudTrail/EBS regressions, and idle cost-shock resources).
 
 ## Cost Guardrails
 
@@ -74,18 +79,18 @@ See [`docs/SECURITY_CONTROLS.md`](docs/SECURITY_CONTROLS.md) for the complete ma
 ├── .github/workflows/               # verify, terraform-plan-dev, drift-detection, preview-environment, preview-janitor, oidc-e2e-test
 ├── docs/
 │   ├── SECURITY_CONTROLS.md         # CIS AWS Foundations Benchmark v3.0 controls matrix
-│   └── adr/                         # Append-only Architecture Decision Records (ADR-0001 through ADR-0012)
+│   └── adr/                         # Append-only Architecture Decision Records (ADR-0001 through ADR-0013)
 ├── infra/
 │   ├── envs/                        # 8 root stacks: bootstrap, org, security, dev, staging, prod, preview-bootstrap, preview
 │   └── modules/                     # 10 reusable guarded Terraform modules + offline *.tftest.hcl suites
 ├── scripts/
 │   ├── verify.py                    # Single-command fail-closed deterministic verification gate
 │   └── ci/                          # Deterministic renderers & janitor planner for PR comments, drift & previews
-├── skills/                          # Progressive-disclosure domain workflows (terraform-guardrails)
+├── skills/                          # Progressive-disclosure AI skills (terraform-guardrails, terraform-plan-auditor)
 ├── specs/
-│   ├── capabilities/                # Living system baselines (11 capability specs)
+│   ├── capabilities/                # Living system baselines (12 capability specs)
 │   └── changes/                     # Active & historical change plans (Plan Before Edit)
-└── tests/                           # 12 pytest suites (contract tests, renderer/janitor unit tests, Terraform test runners)
+└── tests/                           # 13 pytest suites (contract tests, auditor/renderer/janitor unit tests, Terraform test runners)
 ```
 
 ## Local Verification & Workflow
@@ -97,8 +102,9 @@ See [`docs/SECURITY_CONTROLS.md`](docs/SECURITY_CONTROLS.md) for the complete ma
 python3 scripts/verify.py
 ```
 
-3. Open pull requests as drafts (`gh pr create --draft`) so `Deterministic Verification Gate` and `Terraform Plan (dev)` (sticky Plan + Checkov + Infracost summary) run before review. Add the `preview` label on any same-repo PR to spin up an isolated ephemeral preview environment in the `preview` account; remove the label or close/merge the PR to destroy it automatically.
+3. Open pull requests as drafts (`gh pr create --draft`) so `Deterministic Verification Gate` and `Terraform Plan (dev)` (4-gate sticky Plan + Checkov + Infracost + Plan Risk Audit summary) run before review. Add the `preview` label on any same-repo PR to spin up an isolated ephemeral preview environment in the `preview` account; remove the label or close/merge the PR to destroy it automatically.
 
-## Next on the Roadmap
+## Consuming This Foundation from Downstream Repositories
 
-- **Terraform Plan Auditor Skill (`ADR-0013`):** Deterministic `skills/terraform-plan-auditor/` analyzer inspecting `terraform show -json tfplan` to flag destructive replacements, overly broad security group CIDRs, IAM wildcards, public S3 exposure, and unexpected idle-cost resources — wired directly into the sticky PR summary comment.
+- **Platform Outputs:** Consume `infra/envs/{dev,staging,prod}` outputs (`vpc_id`, `private_app_subnet_ids`, `app_security_group_id`, `ecr_repository_url`, `ecs_cluster_name`, `ecs_service_name`) via GitHub Actions variables or read-only `terraform_remote_state`, paired with a dedicated repository-scoped `github-oidc-role`.
+- **Reusable Modules:** Pin any guarded module under `infra/modules/` by Git release tag (e.g., `?ref=v1.0.0`).
