@@ -142,3 +142,16 @@ run "rejects_invalid_key_admin_arn" {
     var.key_admin_arns,
   ]
 }
+
+run "additional_policy_json_merges_cleanly" {
+  command = apply
+
+  variables {
+    additional_policy_json = "{\"Version\":\"2012-10-17\",\"Statement\":[]}"
+  }
+
+  assert {
+    condition     = aws_kms_key.this.enable_key_rotation == true && output.alias_name == "alias/platform-dev-key"
+    error_message = "Expected additional_policy_json to merge cleanly while preserving mandatory key rotation."
+  }
+}
