@@ -6,12 +6,15 @@ on:
     paths:
       - "infra/envs/dev/**"
       - "infra/modules/**"
+      - ".tflint.hcl"
+      - "scripts/ci/render_pr_summary.py"
       - ".github/workflows/terraform-plan-dev.yml"
   workflow_dispatch:
 
 permissions:
   id-token: write # Required for GitHub OIDC JWT minting and sts:AssumeRoleWithWebIdentity
   contents: read
+  pull-requests: write # ADR-0011: Sticky PR summary comment (strictly same-repo pull_request only)
 
 concurrency:
   group: terraform-plan-dev-${{ github.ref }}
@@ -24,7 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Verify required Actions variables
         env:
@@ -39,14 +42,22 @@ jobs:
             fi
           done
 
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install Checkov
+        run: python3 -m pip install --quiet checkov
+
       - name: Configure AWS credentials via OIDC
-        uses: aws-actions/configure-aws-credentials@v6.3.2
+        uses: aws-actions/configure-aws-credentials@v6.3.3
         with:
           role-to-assume: ${{ vars.AWS_OIDC_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
 
       - name: Set up Terraform
-        uses: hashicorp/setup-terraform@v3
+        uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: "~1.10"
           terraform_wrapper: false
@@ -63,6 +74,7 @@ jobs:
             -backend-config="region=${AWS_REGION}"
 
       - name: Terraform Plan (dev, read-only)
+        id: plan
         env:
           AWS_OIDC_ROLE_ARN: ${{ vars.AWS_OIDC_ROLE_ARN }}
           DEV_CLOUDTRAIL_BUCKET: ${{ vars.DEV_CLOUDTRAIL_BUCKET }}
@@ -85,31 +97,162 @@ jobs:
             export TF_VAR_enable_cloudtrail="false"
           fi
 
+          PLAN_BIN="${RUNNER_TEMP}/tfplan.binary"
+          PLAN_TXT="${RUNNER_TEMP}/plan.txt"
+          PLAN_JSON="${RUNNER_TEMP}/tfplan.json"
+
           set +e
           terraform -chdir=infra/envs/dev plan \
             -input=false \
             -no-color \
-            -lock-timeout=5m > plan.txt 2>&1
+            -lock-timeout=5m \
+            -out="${PLAN_BIN}" > "${PLAN_TXT}" 2>&1
           PLAN_EXIT=$?
           set -e
 
-          cat plan.txt
+          cat "${PLAN_TXT}"
+          echo "exit_code=${PLAN_EXIT}" >> "$GITHUB_OUTPUT"
 
-          {
-            echo "### Terraform Plan (\`infra/envs/dev\`)"
-            echo ""
-            if [ "$PLAN_EXIT" -eq 0 ]; then
-              echo "**Status:** Success"
-            else
-              echo "**Status:** Failed (exit code \`${PLAN_EXIT}\`)"
-            fi
-            echo ""
-            echo "<details><summary>Show Plan Output</summary>"
-            echo ""
-            echo '```terraform'
-            cat plan.txt
-            echo '```'
-            echo "</details>"
-          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "${PLAN_EXIT}" -eq 0 ] && [ -f "${PLAN_BIN}" ]; then
+            terraform -chdir=infra/envs/dev show -json "${PLAN_BIN}" > "${PLAN_JSON}"
+            echo "has_plan_json=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_plan_json=false" >> "$GITHUB_OUTPUT"
+          fi
 
-          exit "$PLAN_EXIT"
+      - name: Run Checkov Policy Scan
+        id: checkov
+        run: |
+          CHECKOV_JSON="${RUNNER_TEMP}/checkov.json"
+          checkov -d infra --framework terraform --output json --soft-fail > "${CHECKOV_JSON}"
+          FAILED_COUNT=$(python3 - "${CHECKOV_JSON}" <<'PYEOF'
+          import json, sys
+          from pathlib import Path
+
+          raw = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          reports = raw if isinstance(raw, list) else [raw]
+          failed = sum(int((r.get("summary") or {}).get("failed", 0)) for r in reports if isinstance(r, dict))
+          parse_err = sum(int((r.get("summary") or {}).get("parsing_errors", 0)) for r in reports if isinstance(r, dict))
+          print(failed + parse_err)
+          PYEOF
+          )
+          echo "failed_count=${FAILED_COUNT}" >> "$GITHUB_OUTPUT"
+
+      - name: Check Infracost API key availability
+        id: infracost_check
+        env:
+          INFRACOST_API_KEY: ${{ secrets.INFRACOST_API_KEY }}
+        run: |
+          if [ -n "${INFRACOST_API_KEY}" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up Infracost
+        if: steps.infracost_check.outputs.configured == 'true' && steps.plan.outputs.has_plan_json == 'true'
+        uses: infracost/actions/setup@v5
+        with:
+          api-key: ${{ secrets.INFRACOST_API_KEY }}
+
+      - name: Run Infracost Monthly Delta
+        id: infracost
+        run: |
+          if [ "${{ steps.infracost_check.outputs.configured }}" != "true" ]; then
+            echo "status=skipped" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "${{ steps.plan.outputs.has_plan_json }}" != "true" ]; then
+            echo "status=error" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          set +e
+          infracost diff \
+            --path="${RUNNER_TEMP}/tfplan.json" \
+            --format=json \
+            --out-file="${RUNNER_TEMP}/infracost.json"
+          COST_EXIT=$?
+          set -e
+          if [ "${COST_EXIT}" -eq 0 ] && [ -f "${RUNNER_TEMP}/infracost.json" ]; then
+            echo "status=ok" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Infracost diff exited with code ${COST_EXIT}; continuing with partial PR summary."
+            echo "status=error" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Render Unified PR Summary
+        env:
+          PLAN_EXIT: ${{ steps.plan.outputs.exit_code }}
+          INFRACOST_STATUS: ${{ steps.infracost.outputs.status }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          ARGS=(
+            --environment dev
+            --plan-exit-code "${PLAN_EXIT}"
+            --plan-text "${RUNNER_TEMP}/plan.txt"
+            --checkov-json "${RUNNER_TEMP}/checkov.json"
+            --infracost-status "${INFRACOST_STATUS}"
+            --run-url "${RUN_URL}"
+            --output "${RUNNER_TEMP}/pr-summary.md"
+          )
+          if [ -f "${RUNNER_TEMP}/tfplan.json" ]; then
+            ARGS+=(--plan-json "${RUNNER_TEMP}/tfplan.json")
+          fi
+          if [ -f "${RUNNER_TEMP}/infracost.json" ]; then
+            ARGS+=(--infracost-json "${RUNNER_TEMP}/infracost.json")
+          fi
+          python3 scripts/ci/render_pr_summary.py "${ARGS[@]}"
+          cat "${RUNNER_TEMP}/pr-summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upsert Sticky PR Comment
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v9
+        env:
+          SUMMARY_FILE: ${{ runner.temp }}/pr-summary.md
+        with:
+          script: |
+            const fs = require("fs");
+            const marker = "<!-- platform-guardrails-pr-summary:dev -->";
+            const body = fs.readFileSync(process.env.SUMMARY_FILE, "utf8");
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              per_page: 100,
+            });
+            const existing = comments.find((c) => typeof c.body === "string" && c.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body,
+              });
+            }
+
+      - name: Clean up ephemeral plan files
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/tfplan.binary" "${RUNNER_TEMP}/tfplan.json"
+
+      - name: Enforce fail-closed gates
+        env:
+          PLAN_EXIT: ${{ steps.plan.outputs.exit_code }}
+          CHECKOV_FAILED: ${{ steps.checkov.outputs.failed_count }}
+        run: |
+          STATUS=0
+          if [ "${PLAN_EXIT}" -ne 0 ]; then
+            echo "::error::Terraform plan failed with exit code ${PLAN_EXIT}"
+            STATUS=1
+          fi
+          if [ "${CHECKOV_FAILED}" -ne 0 ]; then
+            echo "::error::Checkov reported ${CHECKOV_FAILED} policy failure(s)/parsing error(s)"
+            STATUS=1
+          fi
+          exit "${STATUS}"
