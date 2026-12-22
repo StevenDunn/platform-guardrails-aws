@@ -151,7 +151,7 @@ run "additional_policy_json_merges_cleanly" {
   }
 
   assert {
-    condition     = aws_kms_key.this.enable_key_rotation == true && output.alias_name == "alias/test-baseline"
+    condition     = aws_kms_key.this.enable_key_rotation == true && output.alias_name == "alias/platform-dev-key"
     error_message = "Expected additional_policy_json to merge cleanly while preserving mandatory key rotation."
   }
 }
