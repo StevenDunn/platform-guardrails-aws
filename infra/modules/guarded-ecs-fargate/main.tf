@@ -27,6 +27,7 @@ locals {
     linuxParameters = {
       initProcessEnabled = true
       capabilities = {
+        add  = []
         drop = ["ALL"]
       }
     }
@@ -72,6 +73,7 @@ locals {
         linuxParameters = {
           initProcessEnabled = true
           capabilities = {
+            add  = []
             drop = ["ALL"]
           }
         }
