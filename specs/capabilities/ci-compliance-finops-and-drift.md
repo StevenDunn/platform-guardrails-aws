@@ -40,7 +40,7 @@ Supersedes `ADR-0005` Decision #4 (replacing `$GITHUB_STEP_SUMMARY`-only reporti
 | Environment Discovery | `discover` job inspects `vars.AWS_OIDC_ROLE_ARN` (`dev`), `vars.STAGING_OIDC_ROLE_ARN` (`staging`), and `vars.PROD_OIDC_ROLE_ARN` (`prod`), dynamically scheduling only configured environments (`dev` active on day 1; `staging`/`prod` auto-enabled once their role variables are added) |
 | Environment OIDC Scope | Each `drift` matrix job binds `environment: ${{ matrix.environment }}` so GitHub mints exact `:environment:<env>` OIDC subject claims (`ADR-0009` / `ADR-0010`) |
 | Concurrency | Per-environment `group: terraform-drift-${{ matrix.environment }}`, `cancel-in-progress: false` |
-| Exit Code Handling | `terraform plan -detailed-exitcode`: `0` auto-comments & closes any open drift Issue; `2` upserts a single deduplicated `drift`-labeled Issue (`<!-- platform-guardrails-drift:<env> -->`) and fails the job; `1` upserts a plan-error Issue and fails the job |
+| Exit Code Handling | `terraform plan -detailed-exitcode` evaluated via `scripts/ci/render_drift_report.py` (`effective_exit_code`): `0` (or `2` with valid `tfplan.json` containing zero resource changes — output-only changes pending apply) auto-comments & closes any open drift Issue; `2` with resource changes (or missing/unparseable `tfplan.json`, fail-closed) upserts a single deduplicated `drift`-labeled Issue (`<!-- platform-guardrails-drift:<env> -->`) and fails the job; `1` upserts a plan-error Issue and fails the job |
 
 ### Enabling Additional Environments & Optional FinOps
 - **Infracost (optional):** Copy your organization API key from Infracost Cloud (`https://dashboard.infracost.io` → Org Settings → API key) and save it to repository secrets (`gh secret set INFRACOST_API_KEY`).
