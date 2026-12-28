@@ -203,6 +203,7 @@ jobs:
           fi
 
       - name: Render Drift Report
+        id: report
         env:
           TARGET_ENV: ${{ matrix.environment }}
           PLAN_EXIT: ${{ steps.plan.outputs.exit_code }}
@@ -214,6 +215,7 @@ jobs:
             --plan-text "${RUNNER_TEMP}/plan.txt"
             --run-url "${RUN_URL}"
             --output "${RUNNER_TEMP}/drift-report.md"
+            --effective-exit-code-output "${GITHUB_OUTPUT}"
           )
           if [ -f "${RUNNER_TEMP}/tfplan.json" ]; then
             ARGS+=(--plan-json "${RUNNER_TEMP}/tfplan.json")
@@ -225,7 +227,7 @@ jobs:
         uses: actions/github-script@v9
         env:
           TARGET_ENV: ${{ matrix.environment }}
-          PLAN_EXIT: ${{ steps.plan.outputs.exit_code }}
+          PLAN_EXIT: ${{ steps.report.outputs.effective_exit_code }}
           REPORT_FILE: ${{ runner.temp }}/drift-report.md
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         with:
@@ -323,7 +325,7 @@ jobs:
       - name: Fail job on drift or plan error
         env:
           TARGET_ENV: ${{ matrix.environment }}
-          PLAN_EXIT: ${{ steps.plan.outputs.exit_code }}
+          PLAN_EXIT: ${{ steps.report.outputs.effective_exit_code }}
         run: |
           if [ "${PLAN_EXIT}" -eq 2 ]; then
             echo "::error::Terraform drift detected in ${TARGET_ENV}; see the drift GitHub Issue and workflow summary."

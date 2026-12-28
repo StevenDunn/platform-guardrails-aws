@@ -60,6 +60,24 @@ def extract_drifted_resources(plan_json_path: Path | None) -> tuple[dict[str, in
     return counts, resources
 
 
+def resolve_effective_exit_code(exit_code: int, plan_json_path: Path | None) -> int:
+    """Return 0 when exit_code == 2 reflects output-only changes with zero resource drift; fail closed otherwise."""
+    if exit_code != 2:
+        return exit_code
+    if plan_json_path is None or not plan_json_path.is_file():
+        return 2
+    try:
+        data = json.loads(plan_json_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return 2
+    if not isinstance(data, dict):
+        return 2
+    counts, _ = extract_drifted_resources(plan_json_path)
+    if sum(counts.values()) == 0:
+        return 0
+    return 2
+
+
 def render_drift_issue_body(
     *,
     environment: str,
@@ -72,8 +90,9 @@ def render_drift_issue_body(
     ts = timestamp or datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     marker = drift_marker_for(environment)
     truncated_plan = _truncate(plan_text.strip() or "(no plan output captured)", MAX_PLAN_CHARS)
+    effective_exit = resolve_effective_exit_code(exit_code, plan_json_path)
 
-    if exit_code == 2:
+    if effective_exit == 2:
         counts, drifted = extract_drifted_resources(plan_json_path)
         lines = [
             marker,
@@ -114,7 +133,7 @@ def render_drift_issue_body(
                 "",
             ]
         )
-    elif exit_code == 1:
+    elif effective_exit == 1:
         lines = [
             marker,
             f"## Drift Check Plan Error in `infra/envs/{environment}`",
@@ -143,9 +162,14 @@ def render_drift_issue_body(
             ]
         )
     else:
+        reason = (
+            "zero live AWS resource drift (output-only Terraform changes pending apply)"
+            if exit_code == 2
+            else "clean `terraform plan`, exit code `0`"
+        )
         lines = [
             marker,
-            f"Drift resolved for `infra/envs/{environment}` at `{ts}` (clean `terraform plan`, exit code `0`).",
+            f"Drift resolved for `infra/envs/{environment}` at `{ts}` ({reason}).",
         ]
         if run_url:
             lines.append(f"Workflow run: {run_url}")
@@ -166,9 +190,11 @@ def main() -> int:
     parser.add_argument("--run-url", default="")
     parser.add_argument("--timestamp", default=None)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--effective-exit-code-output", type=Path, default=None)
     args = parser.parse_args()
 
     plan_text = args.plan_text.read_text(encoding="utf-8") if args.plan_text.is_file() else ""
+    effective_exit = resolve_effective_exit_code(args.exit_code, args.plan_json)
     body = render_drift_issue_body(
         environment=args.environment,
         exit_code=args.exit_code,
@@ -178,6 +204,9 @@ def main() -> int:
         timestamp=args.timestamp,
     )
     args.output.write_text(body, encoding="utf-8")
+    if args.effective_exit_code_output is not None:
+        with args.effective_exit_code_output.open("a", encoding="utf-8") as fh:
+            fh.write(f"effective_exit_code={effective_exit}\n")
     return 0
 
 

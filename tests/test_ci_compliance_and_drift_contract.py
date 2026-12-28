@@ -315,3 +315,47 @@ def test_render_drift_report_handles_drift_error_and_resolution(tmp_path: Path) 
     )
     assert resolved_body.startswith("<!-- platform-guardrails-drift:dev -->")
     assert "Drift resolved for `infra/envs/dev`" in resolved_body
+
+
+def test_render_drift_report_treats_output_only_exit2_as_clean_and_fails_closed(tmp_path: Path) -> None:
+    mod = _load_module("render_drift_report", DRIFT_RENDERER_PATH)
+
+    output_only_json = tmp_path / "output-only.json"
+    output_only_json.write_text(
+        json.dumps(
+            {
+                "resource_changes": [
+                    {"address": "module.vpc.aws_vpc.this", "change": {"actions": ["no-op"]}},
+                ],
+                "output_changes": {
+                    "app_deploy_oidc_role_arn": {"actions": ["create"]},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert mod.resolve_effective_exit_code(2, output_only_json) == 0
+    clean_body = mod.render_drift_issue_body(
+        environment="dev",
+        exit_code=2,
+        plan_text="Changes to Outputs:\n  + app_deploy_oidc_role_arn = \"\"",
+        plan_json_path=output_only_json,
+        timestamp="2026-12-28T13:00:00Z",
+    )
+    assert "Drift resolved for `infra/envs/dev`" in clean_body
+    assert "output-only Terraform changes pending apply" in clean_body
+
+    # Missing or corrupt plan JSON must fail closed as exit code 2
+    assert mod.resolve_effective_exit_code(2, None) == 2
+    assert mod.resolve_effective_exit_code(2, tmp_path / "missing.json") == 2
+    bad_json = tmp_path / "bad.json"
+    bad_json.write_text("{not json", encoding="utf-8")
+    assert mod.resolve_effective_exit_code(2, bad_json) == 2
+
+    # Plan error (1) and clean exit (0) remain unchanged
+    assert mod.resolve_effective_exit_code(1, output_only_json) == 1
+    assert mod.resolve_effective_exit_code(0, output_only_json) == 0
+
+    wf_text = (REPO_ROOT / ".github" / "workflows" / "drift-detection.yml").read_text(encoding="utf-8")
+    assert "--effective-exit-code-output" in wf_text
+    assert "steps.report.outputs.effective_exit_code" in wf_text
