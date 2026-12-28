@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Deterministic fail-closed verification gate for agentic edits."""
 
+import argparse
 import json
+from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
-from pathlib import Path
+import tomllib
 
 SECRET_PATTERNS = [
     re.compile(r"(?:AKIA|ASIA)[0-9A-Z]{16}"),
@@ -19,7 +22,75 @@ SKIP_DIRS = {".git", ".terraform", "__pycache__", ".venv"}
 JSON_CONFIG_FILES = [
     Path(".gemini/hooks.json"),
     Path(".claude/settings.json"),
+    Path(".devcontainer/devcontainer.json"),
+    Path("docs/contracts/github-main-ruleset.json"),
 ]
+
+TOML_CONFIG_FILES = [
+    Path("mise.toml"),
+    Path("ruff.toml"),
+]
+
+DECOUPLED_TEST_DIRS = ("integration", "e2e", "security")
+
+ROOT_USER_RE = re.compile(r"(?im)^\s*USER\s+(?:root|0(?::\S*)?)\s*$")
+NONROOT_USER_RE = re.compile(r"(?im)^\s*USER\s+\S+")
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Deterministic fail-closed verification gate.")
+    parser.add_argument(
+        "--scope",
+        choices=("hook", "unit", "integration", "all"),
+        default="unit",
+        help=(
+            "Test execution scope: 'hook' (sub-second PostToolUse checks only), "
+            "'unit' (default, file/function-scoped gates), "
+            "'integration' (decoupled integration/e2e/security suites only), or 'all'."
+        ),
+    )
+    return parser.parse_args(argv)
+
+
+def has_python_files() -> bool:
+    for path in Path(".").rglob("*.py"):
+        if not any(part in SKIP_DIRS for part in path.parts) and path.is_file():
+            return True
+    return False
+
+
+def is_test_file(path: Path) -> bool:
+    return (
+        path.is_file()
+        and path.suffix == ".py"
+        and (path.name.startswith("test_") or path.name.endswith("_test.py"))
+    )
+
+
+def discover_higher_scope_dirs(tests_dir: Path) -> list[Path]:
+    if not tests_dir.is_dir():
+        return []
+    found: list[Path] = []
+    for name in DECOUPLED_TEST_DIRS:
+        candidate = tests_dir / name
+        if candidate.is_dir() and any(is_test_file(p) for p in candidate.rglob("*.py")):
+            found.append(candidate)
+    return found
+
+
+def discover_unit_tests(tests_dir: Path) -> list[Path]:
+    if not tests_dir.is_dir():
+        return []
+    decoupled = set(DECOUPLED_TEST_DIRS)
+    unit_files: list[Path] = []
+    for path in sorted(tests_dir.rglob("*.py")):
+        if not is_test_file(path):
+            continue
+        rel_parts = path.relative_to(tests_dir).parts
+        if rel_parts and rel_parts[0] in decoupled:
+            continue
+        unit_files.append(path)
+    return unit_files
 
 
 def scan_secrets() -> list[str]:
@@ -50,13 +121,85 @@ def validate_json_configs() -> list[str]:
     return errors
 
 
+def validate_toml_configs() -> list[str]:
+    errors: list[str] = []
+    for path in TOML_CONFIG_FILES:
+        if not path.exists():
+            continue
+        try:
+            tomllib.loads(path.read_text(encoding="utf-8"))
+        except tomllib.TOMLDecodeError as exc:
+            errors.append(f"{path}: invalid TOML ({exc})")
+    return errors
+
+
+def validate_dockerfile() -> list[str]:
+    dockerfile = Path("Dockerfile")
+    if not dockerfile.exists():
+        return []
+
+    errors: list[str] = []
+    if not Path(".dockerignore").exists():
+        errors.append("Dockerfile exists without a companion .dockerignore file")
+
+    text = dockerfile.read_text(encoding="utf-8")
+    stages = re.split(r"(?im)^\s*FROM\s+", text)
+    if len(stages) < 2:
+        errors.append("Dockerfile has no valid FROM stage")
+        return errors
+
+    final_stage = stages[-1]
+    if ROOT_USER_RE.search(final_stage):
+        errors.append("Dockerfile final stage must not run as root (USER root / USER 0)")
+    elif not NONROOT_USER_RE.search(final_stage):
+        errors.append("Dockerfile final stage must declare an explicit non-root USER")
+
+    return errors
+
+
 def run_cmd(label: str, cmd: list[str]) -> bool:
     print(f"[gate] {label}: {' '.join(cmd)}")
     proc = subprocess.run(cmd, text=True)
     return proc.returncode == 0
 
 
-def main() -> int:
+def run_gates(gates: list[tuple[str, list[str]]]) -> int:
+    for label, cmd in gates:
+        if not run_cmd(label, cmd):
+            msg = f"Gate failed: {label}"
+            print(f"[FAIL] {msg}", file=sys.stderr)
+            if __import__("os").getenv("GITHUB_ACTIONS") == "true":
+                print(f"::error title=Verification Gate Failed::{msg}")
+            return 1
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    tests_dir = Path("tests")
+
+    if args.scope == "integration":
+        higher_dirs = discover_higher_scope_dirs(tests_dir)
+        if not higher_dirs:
+            print(
+                "[skip] Higher-Scope Pytest Suite: no tests found under "
+                "tests/integration, tests/e2e, or tests/security"
+            )
+            print("[PASS] All deterministic gates succeeded.")
+            return 0
+        rc = run_gates(
+            [
+                (
+                    "Higher-Scope Pytest Suite",
+                    ["pytest", "-q", *[d.as_posix() for d in higher_dirs]],
+                )
+            ]
+        )
+        if rc != 0:
+            return rc
+        print("[PASS] All deterministic gates succeeded.")
+        return 0
+
     secret_hits = scan_secrets()
     if secret_hits:
         print("[FAIL] Secret scan failed:", file=sys.stderr)
@@ -71,17 +214,120 @@ def main() -> int:
             print(f"  - {err}", file=sys.stderr)
         return 1
 
+    toml_errors = validate_toml_configs()
+    if toml_errors:
+        print("[FAIL] TOML config validation failed:", file=sys.stderr)
+        for err in toml_errors:
+            print(f"  - {err}", file=sys.stderr)
+        return 1
+
+    docker_errors = validate_dockerfile()
+    if docker_errors:
+        print("[FAIL] Dockerfile hardening validation failed:", file=sys.stderr)
+        for err in docker_errors:
+            print(f"  - {err}", file=sys.stderr)
+        return 1
+
     gates: list[tuple[str, list[str]]] = [
         ("ADR Index Check", ["python3", "-c", "assert __import__('pathlib').Path('docs/adr/INDEX.md').exists()"]),
     ]
 
-    tests_dir = Path("tests")
-    if tests_dir.exists():
-        has_tests = any(tests_dir.rglob("test_*.py")) or any(tests_dir.rglob("*_test.py"))
-        if has_tests:
-            gates.append(("Pytest Suite", ["pytest", "-q"]))
+    if has_python_files():
+        if shutil.which("ruff"):
+            gates.append(("Ruff Python Lint", ["ruff", "check", "."]))
         else:
+            print("[skip] Ruff Python Lint: ruff binary not found on PATH (enforced in CI)")
+
+    if args.scope == "hook":
+        infra_dir = Path("infra")
+        if infra_dir.exists() and any(infra_dir.rglob("*.tf")):
+            if shutil.which("terraform"):
+                gates.append(("Terraform Format", ["terraform", "fmt", "-check", "-recursive", "infra"]))
+            else:
+                print("[skip] Terraform Format: terraform binary not found on PATH")
+        print(
+            "[skip] Heavyweight gates (Gitleaks, Pytest, Semgrep, Trivy, Terraform Init/Validate, "
+            "TFLint, Checkov): deferred in --scope hook (run python3 scripts/verify.py before commit/push)"
+        )
+        rc = run_gates(gates)
+        if rc != 0:
+            return rc
+        print("[PASS] All deterministic gates succeeded.")
+        return 0
+
+    if shutil.which("gitleaks"):
+        gates.append(
+            (
+                "Gitleaks Secret Scan",
+                ["gitleaks", "dir", "--no-banner", "--redact", "--exit-code", "1", "."],
+            )
+        )
+    else:
+        print("[skip] Gitleaks Secret Scan: gitleaks binary not found on PATH (enforced in CI)")
+
+    if tests_dir.exists():
+        unit_tests = discover_unit_tests(tests_dir)
+        higher_dirs = discover_higher_scope_dirs(tests_dir)
+        ignore_flags = [
+            f"--ignore={(tests_dir / name).as_posix()}"
+            for name in DECOUPLED_TEST_DIRS
+            if (tests_dir / name).exists()
+        ]
+        if unit_tests:
+            gates.append(("Pytest Suite", ["pytest", "-q", *ignore_flags]))
+        elif args.scope == "unit" or not higher_dirs:
             print("[skip] Pytest Suite: no test_*.py or *_test.py files found in tests/")
+
+        if higher_dirs:
+            if args.scope == "all":
+                gates.append(
+                    (
+                        "Higher-Scope Pytest Suite",
+                        ["pytest", "-q", *[d.as_posix() for d in higher_dirs]],
+                    )
+                )
+            else:
+                listed = ", ".join(d.as_posix() for d in higher_dirs)
+                print(
+                    f"[skip] Higher-Scope Pytest ({listed}): excluded in --scope unit "
+                    "(run with --scope integration or --scope all)"
+                )
+
+    python_app_dirs = [
+        str(d)
+        for d in (Path("app"), Path("src"))
+        if d.exists() and any(d.rglob("*.py"))
+    ]
+    if python_app_dirs:
+        if shutil.which("semgrep"):
+            gates.append(
+                (
+                    "Semgrep SAST",
+                    [
+                        "semgrep",
+                        "--config",
+                        "p/python",
+                        "--config",
+                        "p/owasp-top-ten",
+                        "--error",
+                        "--quiet",
+                        *python_app_dirs,
+                    ],
+                )
+            )
+        else:
+            print("[skip] Semgrep SAST: semgrep binary not found on PATH (enforced in CI)")
+
+    if Path("Dockerfile").exists():
+        if shutil.which("trivy"):
+            gates.append(
+                (
+                    "Trivy Config",
+                    ["trivy", "config", "--severity", "CRITICAL,HIGH", "--exit-code", "1", "Dockerfile"],
+                )
+            )
+        else:
+            print("[skip] Trivy Config: trivy binary not found on PATH (enforced in CI)")
 
     infra_dir = Path("infra")
     if infra_dir.exists() and any(infra_dir.rglob("*.tf")):
@@ -107,10 +353,9 @@ def main() -> int:
     elif infra_dir.exists():
         print("[skip] Terraform & Checkov: no .tf files found in infra/")
 
-    for label, cmd in gates:
-        if not run_cmd(label, cmd):
-            print(f"[FAIL] Gate failed: {label}", file=sys.stderr)
-            return 1
+    rc = run_gates(gates)
+    if rc != 0:
+        return rc
 
     print("[PASS] All deterministic gates succeeded.")
     return 0

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any
 
@@ -42,7 +42,7 @@ def render_preview_comment(
     run_url: str = "",
     timestamp: str | None = None,
 ) -> str:
-    ts = timestamp or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    ts = timestamp or datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     marker = preview_marker_for(pr_number)
     state_key = f"previews/pr-{pr_number}/terraform.tfstate"
     out = outputs or {}

@@ -5,7 +5,7 @@ from __future__ import annotations
 import importlib.util
 import re
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -180,7 +180,7 @@ def test_render_preview_comment_lifecycle_states() -> None:
 def test_preview_janitor_classifies_active_and_stale_states() -> None:
     mod = _load_module("preview_janitor", JANITOR_SCRIPT_PATH)
 
-    now = datetime(2026, 12, 22, 13, 30, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 12, 22, 13, 30, 0, tzinfo=UTC)
     s3_objects = [
         {"Key": "previews/pr-10/terraform.tfstate", "LastModified": "2026-12-22T01:00:00Z"},
         {"Key": "previews/pr-10/terraform.tfstate.tflock", "LastModified": "2026-12-22T01:00:00Z"},

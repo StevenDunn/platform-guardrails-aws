@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 
 MAX_PLAN_CHARS = 32_000
@@ -69,7 +69,7 @@ def render_drift_issue_body(
     run_url: str = "",
     timestamp: str | None = None,
 ) -> str:
-    ts = timestamp or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    ts = timestamp or datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     marker = drift_marker_for(environment)
     truncated_plan = _truncate(plan_text.strip() or "(no plan output captured)", MAX_PLAN_CHARS)
 
