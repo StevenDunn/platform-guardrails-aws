@@ -3,6 +3,7 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -157,9 +158,17 @@ def validate_dockerfile() -> list[str]:
     return errors
 
 
+def is_strict_tools() -> bool:
+    return os.getenv("VERIFY_STRICT_TOOLS", "").strip().lower() == "true"
+
+
 def run_cmd(label: str, cmd: list[str]) -> bool:
     print(f"[gate] {label}: {' '.join(cmd)}")
-    proc = subprocess.run(cmd, text=True)
+    try:
+        proc = subprocess.run(cmd, text=True)
+    except FileNotFoundError:
+        print(f"[FAIL] {label}: required binary '{cmd[0]}' not found on PATH", file=sys.stderr)
+        return False
     return proc.returncode == 0
 
 
@@ -168,15 +177,75 @@ def run_gates(gates: list[tuple[str, list[str]]]) -> int:
         if not run_cmd(label, cmd):
             msg = f"Gate failed: {label}"
             print(f"[FAIL] {msg}", file=sys.stderr)
-            if __import__("os").getenv("GITHUB_ACTIONS") == "true":
+            if os.getenv("GITHUB_ACTIONS") == "true":
                 print(f"::error title=Verification Gate Failed::{msg}")
             return 1
     return 0
 
 
+def discover_terraform_roots(infra_dir: Path) -> list[Path]:
+    """Discover standalone Terraform root directories under ``infra/`` (excluding ``modules/``)."""
+    if not infra_dir.exists():
+        return []
+
+    roots: list[Path] = []
+    if any(infra_dir.glob("*.tf")):
+        roots.append(infra_dir)
+
+    envs_dir = infra_dir / "envs"
+    if envs_dir.is_dir():
+        for env_dir in sorted(envs_dir.iterdir()):
+            if env_dir.is_dir() and not env_dir.name.startswith(".") and any(env_dir.glob("*.tf")):
+                roots.append(env_dir)
+
+    for child in sorted(infra_dir.iterdir()):
+        if (
+            child.is_dir()
+            and child.name not in {"envs", "modules"}
+            and not child.name.startswith(".")
+            and any(child.glob("*.tf"))
+        ):
+            roots.append(child)
+
+    return sorted(set(roots), key=lambda p: p.as_posix())
+
+
+def validate_terraform_lockfiles(infra_dir: Path) -> list[str]:
+    """Enforce .terraform.lock.hcl hygiene: required on roots with required_providers, forbidden in modules/."""
+    if not infra_dir.exists():
+        return []
+
+    errors: list[str] = []
+    modules_dir = infra_dir / "modules"
+    if modules_dir.is_dir():
+        for lockfile in sorted(modules_dir.rglob(".terraform.lock.hcl")):
+            errors.append(
+                f"{lockfile.as_posix()}: reusable modules under infra/modules/ must not commit .terraform.lock.hcl"
+            )
+
+    for root in discover_terraform_roots(infra_dir):
+        declares_providers = False
+        for tf_file in sorted(root.glob("*.tf")):
+            try:
+                content = tf_file.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            if re.search(r"\brequired_providers\b", content):
+                declares_providers = True
+                break
+        if declares_providers and not (root / ".terraform.lock.hcl").is_file():
+            errors.append(
+                f"{root.as_posix()}: missing .terraform.lock.hcl for Terraform root declaring required_providers "
+                f"(run: terraform -chdir={root.as_posix()} providers lock -platform=linux_amd64 -platform=darwin_arm64)"
+            )
+
+    return errors
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     tests_dir = Path("tests")
+    strict_tools = is_strict_tools()
 
     if args.scope == "integration":
         higher_dirs = discover_higher_scope_dirs(tests_dir)
@@ -233,7 +302,7 @@ def main(argv: list[str] | None = None) -> int:
     ]
 
     if has_python_files():
-        if shutil.which("ruff"):
+        if shutil.which("ruff") or strict_tools:
             gates.append(("Ruff Python Lint", ["ruff", "check", "."]))
         else:
             print("[skip] Ruff Python Lint: ruff binary not found on PATH (enforced in CI)")
@@ -241,7 +310,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.scope == "hook":
         infra_dir = Path("infra")
         if infra_dir.exists() and any(infra_dir.rglob("*.tf")):
-            if shutil.which("terraform"):
+            if shutil.which("terraform") or strict_tools:
                 gates.append(("Terraform Format", ["terraform", "fmt", "-check", "-recursive", "infra"]))
             else:
                 print("[skip] Terraform Format: terraform binary not found on PATH")
@@ -255,7 +324,7 @@ def main(argv: list[str] | None = None) -> int:
         print("[PASS] All deterministic gates succeeded.")
         return 0
 
-    if shutil.which("gitleaks"):
+    if shutil.which("gitleaks") or strict_tools:
         gates.append(
             (
                 "Gitleaks Secret Scan",
@@ -299,7 +368,7 @@ def main(argv: list[str] | None = None) -> int:
         if d.exists() and any(d.rglob("*.py"))
     ]
     if python_app_dirs:
-        if shutil.which("semgrep"):
+        if shutil.which("semgrep") or strict_tools:
             gates.append(
                 (
                     "Semgrep SAST",
@@ -319,7 +388,7 @@ def main(argv: list[str] | None = None) -> int:
             print("[skip] Semgrep SAST: semgrep binary not found on PATH (enforced in CI)")
 
     if Path("Dockerfile").exists():
-        if shutil.which("trivy"):
+        if shutil.which("trivy") or strict_tools:
             gates.append(
                 (
                     "Trivy Config",
@@ -331,25 +400,42 @@ def main(argv: list[str] | None = None) -> int:
 
     infra_dir = Path("infra")
     if infra_dir.exists() and any(infra_dir.rglob("*.tf")):
-        gates.append(("Terraform Format", ["terraform", "fmt", "-check", "-recursive", "infra"]))
+        lockfile_errors = validate_terraform_lockfiles(infra_dir)
+        if lockfile_errors:
+            print("[FAIL] Terraform lockfile validation failed:", file=sys.stderr)
+            for err in lockfile_errors:
+                print(f"  - {err}", file=sys.stderr)
+            if os.getenv("GITHUB_ACTIONS") == "true":
+                print("::error title=Verification Gate Failed::Terraform lockfile validation failed")
+            return 1
 
-        envs_dir = infra_dir / "envs"
-        if envs_dir.exists():
-            tf_roots = sorted(p for p in envs_dir.iterdir() if p.is_dir() and any(p.glob("*.tf")))
+        if shutil.which("terraform") or strict_tools:
+            gates.append(("Terraform Format", ["terraform", "fmt", "-check", "-recursive", "infra"]))
+
+            for root in discover_terraform_roots(infra_dir):
+                gates.append(
+                    (
+                        f"Terraform Init ({root})",
+                        ["terraform", f"-chdir={root}", "init", "-backend=false", "-input=false"],
+                    )
+                )
+                gates.append((f"Terraform Validate ({root})", ["terraform", f"-chdir={root}", "validate"]))
         else:
-            tf_roots = [infra_dir] if any(infra_dir.glob("*.tf")) else []
-
-        for root in tf_roots:
-            gates.append((f"Terraform Init ({root})", ["terraform", f"-chdir={root}", "init", "-backend=false", "-input=false"]))
-            gates.append((f"Terraform Validate ({root})", ["terraform", f"-chdir={root}", "validate"]))
+            print("[skip] Terraform Format/Init/Validate: terraform binary not found on PATH (enforced in CI)")
 
         if Path(".tflint.hcl").exists():
-            gates.append(("TFLint Init", ["tflint", "--init"]))
-            gates.append(("TFLint Recursive", ["tflint", "--recursive"]))
+            if shutil.which("tflint") or strict_tools:
+                gates.append(("TFLint Init", ["tflint", "--init"]))
+                gates.append(("TFLint Recursive", ["tflint", "--recursive"]))
+            else:
+                print("[skip] TFLint: tflint binary not found on PATH (enforced in CI)")
         else:
             print("[skip] TFLint: no .tflint.hcl found at repo root")
 
-        gates.append(("Checkov Policy", ["checkov", "-d", "infra", "--framework", "terraform", "--compact", "--quiet"]))
+        if shutil.which("checkov") or strict_tools:
+            gates.append(("Checkov Policy", ["checkov", "-d", "infra", "--framework", "terraform", "--compact", "--quiet"]))
+        else:
+            print("[skip] Checkov Policy: checkov binary not found on PATH (enforced in CI)")
     elif infra_dir.exists():
         print("[skip] Terraform & Checkov: no .tf files found in infra/")
 
