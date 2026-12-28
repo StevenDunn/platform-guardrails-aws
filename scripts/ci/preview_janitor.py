@@ -6,7 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any
 
@@ -19,8 +19,8 @@ def parse_iso_utc(raw: str) -> datetime:
         cleaned = cleaned[:-1] + "+00:00"
     dt = datetime.fromisoformat(cleaned)
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc)
+        dt = dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC)
 
 
 def extract_preview_states(s3_objects: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -51,7 +51,7 @@ def classify_previews(
     max_age_hours: float = 72.0,
     required_label: str = "preview",
 ) -> dict[str, list[dict[str, Any]]]:
-    current_time = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    current_time = (now or datetime.now(UTC)).astimezone(UTC)
     active: list[dict[str, Any]] = []
     stale: list[dict[str, Any]] = []
 
