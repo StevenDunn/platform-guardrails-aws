@@ -18,6 +18,7 @@ RULE7_EXCEPTION_RE = re.compile(
     r"<!--\s*rule-7-exception:\s*([^\r\n]+?)\s*-->",
     re.IGNORECASE,
 )
+RULE7_APPROVED_LABEL = "rule-7-approved"
 GATING_LINE_RE = re.compile(r"^.*gating\s+pr.*$", re.IGNORECASE | re.MULTILINE)
 PR_NUMBER_RE = re.compile(r"#(\d+)")
 WHY_HEADING_RE = re.compile(
@@ -42,6 +43,7 @@ PHASE4_BASELINE_EXACT = {
     "CLAUDE.md",
     "docs/SECURITY_CONTROLS.md",
     "docs/SECURITY_CONTROLS.md.jinja",
+    "docs/ARCHITECTURE.md",
 }
 PHASE4_BASELINE_PREFIXES = ("specs/capabilities/", "docs/runbooks/", "schemas/")
 DEFAULT_ALLOWED_DEPENDENCY_BOTS = ("dependabot[bot]",)
@@ -258,7 +260,11 @@ def validate_phase_paths(phase: int, changed_files: list[str]) -> list[str]:
                 "Phase 4 (Contracts & Living Baseline) PRs must not bundle decoupled higher-scope "
                 f"tests (Phase 3): {', '.join(higher_scope)}"
             )
-        runtime_code = [p for p in files if p.startswith(PHASE4_FORBIDDEN_CODE_PREFIXES)]
+        runtime_code = [
+            p
+            for p in files
+            if p.startswith(PHASE4_FORBIDDEN_CODE_PREFIXES) and not is_phase4_baseline_file(p)
+        ]
         if runtime_code:
             errors.append(
                 "Phase 4 (Contracts & Living Baseline) PRs must not bundle runtime implementation "
@@ -332,6 +338,8 @@ def evaluate_pr_governance(
     gating_checker=verify_gating_pr_merged,
     pr_author: str = "",
     allowed_bots: list[str] | None = None,
+    pr_labels: list[str] | None = None,
+    allowed_rule7_bots: list[str] | None = None,
 ) -> tuple[list[str], list[str]]:
     """Return (errors, info_messages)."""
     errors: list[str] = []
@@ -351,7 +359,27 @@ def evaluate_pr_governance(
     else:
         exception_reason = parse_rule7_exception(body)
         if exception_reason:
-            info.append(f"Rule 7 exception declared: {exception_reason}")
+            has_approved_label = any(
+                label.strip().lower() == RULE7_APPROVED_LABEL for label in (pr_labels or [])
+            )
+            is_authorized_rule7_bot = bool(normalized_author) and normalized_author.lower() in {
+                bot.strip().lower() for bot in (allowed_rule7_bots or []) if bot.strip()
+            }
+            if has_approved_label or is_authorized_rule7_bot:
+                auth_source = (
+                    f"label '{RULE7_APPROVED_LABEL}'"
+                    if has_approved_label
+                    else f"authorized bot '{normalized_author}'"
+                )
+                info.append(
+                    f"Rule 7 exception declared and authorized via {auth_source}: {exception_reason}"
+                )
+            else:
+                errors.append(
+                    f"Rule 7 exception declared ('{exception_reason}') but not authorized: "
+                    f"a maintainer must apply the '{RULE7_APPROVED_LABEL}' label to this PR "
+                    "(or list the bot in ALLOWED_RULE7_BOTS)."
+                )
         else:
             phases = parse_selected_phases(body)
             if len(phases) == 0:
@@ -398,6 +426,21 @@ def evaluate_pr_governance(
     return errors, info
 
 
+def discover_changed_files_from_git(base_ref: str, repo_root: Path = Path(".")) -> list[str]:
+    """Return repo-relative changed file paths between ``base_ref`` and ``HEAD``."""
+    proc = subprocess.run(
+        ["git", "diff", "--name-only", f"{base_ref}...HEAD"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        detail = proc.stderr.strip() or proc.stdout.strip() or f"exit code {proc.returncode}"
+        raise RuntimeError(f"git diff --name-only {base_ref}...HEAD failed: {detail}")
+    return [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Enforce AGENTS.md Rules 6, 7, and 8 on pull request metadata and changed files."
@@ -419,6 +462,21 @@ def main(argv: list[str] | None = None) -> int:
         help="Changed repo-relative file path (may be repeated).",
     )
     parser.add_argument(
+        "--git-diff-base",
+        default=None,
+        help="Auto-discover changed files from `git diff --name-only <ref>...HEAD` (e.g., origin/main).",
+    )
+    parser.add_argument(
+        "--phase",
+        type=int,
+        choices=(1, 2, 3, 4),
+        default=None,
+        help=(
+            "Local pre-flight mode: validate changed-file phase boundaries and Rule 6 portability "
+            "for the specified slice phase without requiring a full PR description."
+        ),
+    )
+    parser.add_argument(
         "--repo-root",
         type=Path,
         default=Path("."),
@@ -435,11 +493,24 @@ def main(argv: list[str] | None = None) -> int:
         help="Pull request author login (defaults to PR_AUTHOR env var).",
     )
     parser.add_argument(
+        "--pr-labels",
+        default=None,
+        help="Comma-separated pull request label names (defaults to PR_LABELS env var).",
+    )
+    parser.add_argument(
         "--allowed-bots",
         default=None,
         help=(
             "Comma-separated allowlisted dependency bot logins, or 'none' to disable "
             "(defaults to ALLOWED_DEPENDENCY_BOTS env var, then dependabot[bot])."
+        ),
+    )
+    parser.add_argument(
+        "--allowed-rule7-bots",
+        default=None,
+        help=(
+            "Comma-separated bot logins authorized to declare Rule 7 exceptions without "
+            "the rule-7-approved label (defaults to ALLOWED_RULE7_BOTS env var)."
         ),
     )
     parser.add_argument(
@@ -454,11 +525,6 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    if args.body_file is not None:
-        body = args.body_file.read_text(encoding="utf-8")
-    else:
-        body = os.environ.get("PR_BODY", "")
-
     changed_files = list(args.changed_file)
     if args.files_file is not None:
         changed_files.extend(
@@ -466,19 +532,53 @@ def main(argv: list[str] | None = None) -> int:
             for line in args.files_file.read_text(encoding="utf-8").splitlines()
             if line.strip()
         )
+    if args.git_diff_base is not None:
+        try:
+            changed_files.extend(discover_changed_files_from_git(args.git_diff_base, args.repo_root))
+        except RuntimeError as exc:
+            print(f"[FAIL] {exc}", file=sys.stderr)
+            return 1
 
     raw_denylist = (
         args.denylist if args.denylist is not None else os.environ.get("PORTABILITY_DENYLIST", "")
     )
     denylist = parse_denylist(raw_denylist)
 
+    if args.phase is not None:
+        print(f"[INFO] Local pre-flight for Phase {args.phase} ({len(changed_files)} changed file(s))")
+        errors = validate_phase_paths(args.phase, changed_files)
+        errors.extend(scan_portability_denylist(changed_files, args.repo_root, denylist))
+        if errors:
+            for err in errors:
+                print(f"[FAIL] {err}", file=sys.stderr)
+            return 1
+        print("[PASS] Local PR governance pre-flight succeeded.")
+        return 0
+
+    if args.body_file is not None:
+        body = args.body_file.read_text(encoding="utf-8")
+    else:
+        body = os.environ.get("PR_BODY", "")
+
     pr_author = args.pr_author if args.pr_author is not None else os.environ.get("PR_AUTHOR", "")
+    raw_labels = (
+        args.pr_labels if args.pr_labels is not None else os.environ.get("PR_LABELS", "")
+    )
+    pr_labels = parse_denylist(raw_labels)
+
     raw_allowed_bots = (
         args.allowed_bots
         if args.allowed_bots is not None
         else os.environ.get("ALLOWED_DEPENDENCY_BOTS")
     )
     allowed_bots = parse_allowed_bots(raw_allowed_bots)
+
+    raw_rule7_bots = (
+        args.allowed_rule7_bots
+        if args.allowed_rule7_bots is not None
+        else os.environ.get("ALLOWED_RULE7_BOTS", "")
+    )
+    allowed_rule7_bots = parse_denylist(raw_rule7_bots)
 
     errors, info = evaluate_pr_governance(
         body=body,
@@ -489,6 +589,8 @@ def main(argv: list[str] | None = None) -> int:
         repo=args.repo,
         pr_author=pr_author,
         allowed_bots=allowed_bots,
+        pr_labels=pr_labels,
+        allowed_rule7_bots=allowed_rule7_bots,
     )
 
     for line in info:
