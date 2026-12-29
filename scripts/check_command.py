@@ -31,12 +31,20 @@ BLOCKED_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
         "AWS Organizations account closure",
         re.compile(r"\baws\b.*\borganizations\s+close-account\b"),
     ),
+    (
+        "Unauthorized self-labeling of rule-7-approved",
+        re.compile(
+            r"\bgh\b.*\b(?:(?:pr|issue)\s+(?:edit|create)|api\b[^\n]*labels)\b.*\brule-7-approved\b",
+            re.IGNORECASE,
+        ),
+    ),
 ]
 
 
 def find_violation(command: str) -> str | None:
+    normalized = re.sub(r"\\\r?\n", " ", command)
     for reason, pattern in BLOCKED_PATTERNS:
-        if pattern.search(command):
+        if pattern.search(normalized):
             return reason
     return None
 
