@@ -54,9 +54,9 @@ def test_pr_plan_workflow_adr_0011_controls_and_optional_infracost() -> None:
     assert 'rm -f "${RUNNER_TEMP}/tfplan.binary" "${RUNNER_TEMP}/tfplan.json"' in wf
     assert "checkov -d infra --framework terraform --output json --soft-fail" in wf
     assert "secrets.INFRACOST_API_KEY" in wf
-    assert "infracost/actions/setup@v5" in wf
+    assert "infracost/actions/setup@57439dfedd082925ec2ea437469312b772518f17" in wf
     assert "infracost diff" in wf
-    assert "actions/github-script@v9" in wf
+    assert "actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3" in wf
     assert "<!-- platform-guardrails-pr-summary:dev -->" in wf
     assert "scripts/ci/render_pr_summary.py" in wf
     assert "Enforce fail-closed gates" in wf
@@ -83,8 +83,8 @@ def test_drift_detection_workflow_security_and_deduplication_contract() -> None:
     assert "discover:" in wf
     assert "environment: ${{ matrix.environment }}" in wf
     assert "cancel-in-progress: false" in wf
-    assert "aws-actions/configure-aws-credentials@v6.3.3" in wf
-    assert "hashicorp/setup-terraform@v4" in wf
+    assert "aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739" in wf
+    assert "hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e" in wf
     assert "-detailed-exitcode" in wf
 
     # Deduplicated issue management & auto-close on recovery

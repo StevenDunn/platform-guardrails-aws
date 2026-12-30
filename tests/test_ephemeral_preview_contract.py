@@ -107,8 +107,8 @@ def test_preview_lifecycle_and_janitor_workflow_security_controls() -> None:
         assert "id-token: write" in wf
         assert "contents: read" in wf
         assert "contents: write" not in wf
-        assert "aws-actions/configure-aws-credentials@v6.3.3" in wf
-        assert "hashicorp/setup-terraform@v4" in wf
+        assert "aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739" in wf
+        assert "hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e" in wf
         assert "s3api" in wf and "delete-object" in wf
         assert not re.search(r"arn:aws", wf)
         assert not re.search(r"\b\d{12}\b", wf)
