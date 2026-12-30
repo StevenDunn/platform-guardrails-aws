@@ -88,3 +88,25 @@ def test_scan_secrets_flags_temp_aws_and_github_tokens(
     assert any("leaks.txt:1" in h for h in hits)
     assert any("leaks.txt:2" in h for h in hits)
     assert any("leaks.txt:3" in h for h in hits)
+
+
+def test_verify_natively_discovers_all_module_tftest_suites() -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    discovered = sorted(
+        p.relative_to(repo_root).as_posix()
+        for p in verify.discover_terraform_test_dirs(repo_root / "infra")
+    )
+    expected = [
+        "infra/modules/aws-security-baseline",
+        "infra/modules/github-oidc-role",
+        "infra/modules/guarded-ecr-repo",
+        "infra/modules/guarded-ecs-fargate",
+        "infra/modules/guarded-kms-key",
+        "infra/modules/guarded-s3-bucket",
+        "infra/modules/guarded-security-group",
+        "infra/modules/guarded-vpc",
+        "infra/modules/org-scp-guardrails",
+        "infra/modules/workload-foundation",
+    ]
+    assert discovered == expected
+

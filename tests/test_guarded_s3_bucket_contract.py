@@ -1,11 +1,8 @@
 """Contract, security guardrail, and Terraform unit tests for guarded-s3-bucket."""
 
 import re
-import shutil
-import subprocess
 from pathlib import Path
 
-import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 MODULE_DIR = REPO_ROOT / "infra" / "modules" / "guarded-s3-bucket"
@@ -81,24 +78,3 @@ def test_adr_0003_exists_and_is_indexed() -> None:
 
     assert (adr_dir / "ADR-0003-guarded-s3-bucket.md").is_file()
     assert "ADR-0003-guarded-s3-bucket.md" in index_text
-
-
-def test_guarded_s3_terraform_native_module_tests() -> None:
-    if shutil.which("terraform") is None:
-        pytest.skip("terraform binary not installed in this environment")
-
-    init = subprocess.run(
-        ["terraform", f"-chdir={MODULE_DIR}", "init", "-backend=false", "-input=false"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert init.returncode == 0, f"terraform init failed:\n{init.stdout}\n{init.stderr}"
-
-    result = subprocess.run(
-        ["terraform", f"-chdir={MODULE_DIR}", "test"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert result.returncode == 0, f"terraform test failed:\n{result.stdout}\n{result.stderr}"

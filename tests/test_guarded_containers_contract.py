@@ -1,38 +1,14 @@
 """Contract, security guardrail, and Terraform unit tests for ADR-0009 container & OIDC modules."""
 
 import re
-import shutil
-import subprocess
 from pathlib import Path
 
-import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 ECR_MODULE_DIR = REPO_ROOT / "infra" / "modules" / "guarded-ecr-repo"
 ECS_MODULE_DIR = REPO_ROOT / "infra" / "modules" / "guarded-ecs-fargate"
 OIDC_MODULE_DIR = REPO_ROOT / "infra" / "modules" / "github-oidc-role"
 CONTROLS_DOC = REPO_ROOT / "docs" / "SECURITY_CONTROLS.md"
-
-
-def _run_module_tftest(module_dir: Path) -> None:
-    if shutil.which("terraform") is None:
-        pytest.skip("terraform binary not installed in this environment")
-
-    init = subprocess.run(
-        ["terraform", f"-chdir={module_dir}", "init", "-backend=false", "-input=false"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert init.returncode == 0, f"terraform init failed:\n{init.stdout}\n{init.stderr}"
-
-    result = subprocess.run(
-        ["terraform", f"-chdir={module_dir}", "test"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert result.returncode == 0, f"terraform test failed:\n{result.stdout}\n{result.stderr}"
 
 
 def test_phase_6b_module_files_exist() -> None:
@@ -121,11 +97,3 @@ def test_adr_0009_and_security_controls_entries_exist() -> None:
     controls_text = CONTROLS_DOC.read_text(encoding="utf-8")
     assert "Supply Chain (ECR)" in controls_text
     assert "Container Runtime (ECS)" in controls_text
-
-
-def test_guarded_ecr_repo_terraform_native_tests() -> None:
-    _run_module_tftest(ECR_MODULE_DIR)
-
-
-def test_guarded_ecs_fargate_terraform_native_tests() -> None:
-    _run_module_tftest(ECS_MODULE_DIR)

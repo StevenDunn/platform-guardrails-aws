@@ -1,11 +1,8 @@
 """Contract, security guardrail, and Terraform unit tests for github-oidc-role."""
 
 import re
-import shutil
-import subprocess
 from pathlib import Path
 
-import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 MODULE_DIR = REPO_ROOT / "infra" / "modules" / "github-oidc-role"
@@ -87,24 +84,3 @@ def test_adr_index_and_records_exist() -> None:
     for adr_file in ("ADR-0001-harness.md", "ADR-0002-immutable-oidc-subjects.md"):
         assert (adr_dir / adr_file).is_file(), f"missing ADR file: {adr_file}"
         assert adr_file in index_text, f"{adr_file} not linked in docs/adr/INDEX.md"
-
-
-def test_terraform_native_module_tests() -> None:
-    if shutil.which("terraform") is None:
-        pytest.skip("terraform binary not installed in this environment")
-
-    init = subprocess.run(
-        ["terraform", f"-chdir={MODULE_DIR}", "init", "-backend=false", "-input=false"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert init.returncode == 0, f"terraform init failed:\n{init.stdout}\n{init.stderr}"
-
-    result = subprocess.run(
-        ["terraform", f"-chdir={MODULE_DIR}", "test"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert result.returncode == 0, f"terraform test failed:\n{result.stdout}\n{result.stderr}"
