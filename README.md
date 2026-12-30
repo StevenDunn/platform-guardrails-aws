@@ -82,31 +82,33 @@ See [`docs/SECURITY_CONTROLS.md`](docs/SECURITY_CONTROLS.md) for the complete ma
 ├── .claude/settings.json            # Mirror permissions & hooks for Claude Code
 ├── .github/workflows/               # verify, terraform-plan-dev, drift-detection, preview-environment, preview-janitor, oidc-e2e-test
 ├── docs/
+│   ├── ARCHITECTURE.md              # Living system architecture map (boundaries, accounts, CI/CD flows)
 │   ├── SECURITY_CONTROLS.md         # CIS AWS Foundations Benchmark v3.0 controls matrix
-│   └── adr/                         # Append-only Architecture Decision Records (ADR-0001 through ADR-0013)
+│   └── adr/                         # Append-only Architecture Decision Records (see docs/adr/INDEX.md)
 ├── infra/
 │   ├── envs/                        # 8 root stacks: bootstrap, org, security, dev, staging, prod, preview-bootstrap, preview
-│   └── modules/                     # 10 reusable guarded Terraform modules + offline *.tftest.hcl suites
+│   └── modules/                     # Reusable guarded Terraform modules + offline *.tftest.hcl suites
 ├── scripts/
-│   ├── verify.py                    # Single-command fail-closed deterministic verification gate
+│   ├── verify.py                    # Single-command fail-closed deterministic verification gate (`--doctor`, `--scope`)
 │   └── ci/                          # Deterministic renderers & janitor planner for PR comments, drift & previews
 ├── skills/                          # Progressive-disclosure AI skills (terraform-guardrails, terraform-plan-auditor)
 ├── specs/
-│   ├── capabilities/                # Living system baselines (12 capability specs)
-│   └── changes/                     # Active & historical change plans (Plan Before Edit)
-└── tests/                           # 13 pytest suites (contract tests, auditor/renderer/janitor unit tests, Terraform test runners)
+│   ├── capabilities/                # Living system baselines (indexed in specs/capabilities/INDEX.md)
+│   └── changes/                     # Active change plans; completed plans archived in specs/changes/archive/
+└── tests/                           # Unit contract tests + decoupled higher-scope suites (`tests/integration/`)
 ```
 
 ## Local Verification & Workflow
 
-1. Write or update a change plan in `specs/changes/<slug>.md` (and register architectural decisions in `docs/adr/INDEX.md` before implementation).
-2. Run the fail-closed verification gate locally before committing:
+1. Check workstation readiness with `mise run doctor` (or `python3 scripts/verify.py --doctor`) and enable local Git hooks with `mise run setup-hooks`.
+2. Scaffold a change plan in `specs/changes/<slug>.md` (`mise run new-slice -- <slug>`) and register architectural decisions in `docs/adr/INDEX.md` before implementation. Completed plans are archived to `specs/changes/archive/<slug>.md` in Phase 4.
+3. Run the fail-closed verification gate locally before committing:
 
 ```bash
 python3 scripts/verify.py
 ```
 
-3. Open pull requests as drafts (`gh pr create --draft`) so `Deterministic Verification Gate` and `Terraform Plan (dev)` (4-gate sticky Plan + Checkov + Infracost + Plan Risk Audit summary) run before review. Add the `preview` label on any same-repo PR to spin up an isolated ephemeral preview environment in the `preview` account; remove the label or close/merge the PR to destroy it automatically.
+4. Open pull requests as drafts (`gh pr create --draft`) so `Deterministic Verification Gate`, `PR Governance`, and `Terraform Plan (dev)` (4-gate sticky Plan + Checkov + Infracost + Plan Risk Audit summary) run before review. Add the `preview` label on any same-repo PR to spin up an isolated ephemeral preview environment in the `preview` account; remove the label or close/merge the PR to destroy it automatically.
 
 ## Consuming This Foundation from Downstream Repositories
 
