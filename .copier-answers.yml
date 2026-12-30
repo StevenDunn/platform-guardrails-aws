@@ -2,6 +2,6 @@
 _commit: v0.13.1
 _src_path: gh:StevenDunn/agent-harness
 aws_region: us-east-2
-include_starter_terraform_workflow: true
+include_starter_terraform_workflow: false
 include_terraform: true
 project_name: platform-guardrails-aws
