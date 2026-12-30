@@ -102,6 +102,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
         run: |
           PLAN_FILE="${RUNNER_TEMP}/preview.tfplan"
+          PLAN_JSON="${RUNNER_TEMP}/preview.tfplan.json"
           terraform -chdir=infra/envs/preview plan \
             -input=false \
             -no-color \
@@ -109,6 +110,11 @@ jobs:
             -var="pr_number=${PR_NUMBER}" \
             -var="aws_region=${AWS_REGION}" \
             -out="${PLAN_FILE}"
+          terraform -chdir=infra/envs/preview show -json "${PLAN_FILE}" > "${PLAN_JSON}"
+          python3 skills/terraform-plan-auditor/scripts/audit_plan.py \
+            --plan-json "${PLAN_JSON}" \
+            --format text \
+            --fail-on critical
           terraform -chdir=infra/envs/preview apply \
             -input=false \
             -no-color \
@@ -180,7 +186,7 @@ jobs:
 
       - name: Clean up ephemeral plan files
         if: always()
-        run: rm -f "${RUNNER_TEMP}/preview.tfplan" "${RUNNER_TEMP}/outputs.json"
+        run: rm -f "${RUNNER_TEMP}/preview.tfplan" "${RUNNER_TEMP}/preview.tfplan.json" "${RUNNER_TEMP}/outputs.json"
 
   destroy:
     name: Destroy PR Preview
