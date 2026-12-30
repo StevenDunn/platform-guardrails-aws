@@ -371,13 +371,14 @@ def main(argv: list[str] | None = None) -> int:
         if shutil.which("terraform") or strict_tools:
             gates.append(("Terraform Format", ["terraform", "fmt", "-check", "-recursive", "infra"]))
 
-            for root in discover_terraform_roots(infra_dir):
-                gates.append(
-                    (
-                        f"Terraform Init ({root})",
-                        ["terraform", f"-chdir={root}", "init", "-backend=false", "-input=false"],
-                    )
-                )
+            envs_dir = infra_dir / "envs"
+            if envs_dir.exists():
+                tf_roots = sorted(p for p in envs_dir.iterdir() if p.is_dir() and any(p.glob("*.tf")))
+            else:
+                tf_roots = [infra_dir] if any(infra_dir.glob("*.tf")) else []
+
+            for root in tf_roots:
+                gates.append((f"Terraform Init ({root})", ["terraform", f"-chdir={root}", "init", "-backend=false", "-input=false"]))
                 gates.append((f"Terraform Validate ({root})", ["terraform", f"-chdir={root}", "validate"]))
         else:
             print("[skip] Terraform Format/Init/Validate: terraform binary not found on PATH (enforced in CI)")
