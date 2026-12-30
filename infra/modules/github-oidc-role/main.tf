@@ -13,8 +13,9 @@ locals {
     var.allow_pull_requests ? ["${local.repo_sub_prefix}pull_request"] : []
   )
 
-  explicit_subs  = distinct(concat(var.allowed_subs, local.structured_subs))
-  effective_subs = length(local.explicit_subs) > 0 ? local.explicit_subs : local.default_subs
+  explicit_subs      = distinct(concat(var.allowed_subs, local.structured_subs))
+  effective_subs     = length(local.explicit_subs) > 0 ? local.explicit_subs : local.default_subs
+  sub_condition_test = anytrue([for sub in local.effective_subs : strcontains(sub, "*") || strcontains(sub, "?")]) ? "StringLike" : "StringEquals"
 
   oidc_provider_arn = var.create_oidc_provider ? aws_iam_openid_connect_provider.github[0].arn : var.existing_oidc_provider_arn
 }
@@ -47,7 +48,7 @@ data "aws_iam_policy_document" "github_assume_role" {
     }
 
     condition {
-      test     = "StringLike"
+      test     = local.sub_condition_test
       variable = "token.actions.githubusercontent.com:sub"
       values   = local.effective_subs
     }
