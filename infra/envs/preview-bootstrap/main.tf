@@ -228,10 +228,24 @@ data "aws_iam_policy_document" "preview_deployer" {
   }
 
   statement {
-    sid    = "ManagePreviewIamRoles"
+    sid    = "CreatePreviewIamRolesWithBoundary"
     effect = "Allow"
     actions = [
       "iam:CreateRole",
+    ]
+    resources = ["arn:${local.partition}:iam::${local.account_id}:role/preview-pr-*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PermissionsBoundary"
+      values   = [aws_iam_policy.preview_role_boundary.arn]
+    }
+  }
+
+  statement {
+    sid    = "ManagePreviewIamRoles"
+    effect = "Allow"
+    actions = [
       "iam:DeleteRole",
       "iam:DeleteRolePolicy",
       "iam:GetRole",
@@ -246,6 +260,23 @@ data "aws_iam_policy_document" "preview_deployer" {
       "iam:UpdateAssumeRolePolicy",
     ]
     resources = ["arn:${local.partition}:iam::${local.account_id}:role/preview-pr-*"]
+  }
+
+  statement {
+    sid    = "DenyPreviewBoundaryTampering"
+    effect = "Deny"
+    actions = [
+      "iam:DeleteRolePermissionsBoundary",
+      "iam:PutRolePermissionsBoundary",
+      "iam:CreatePolicyVersion",
+      "iam:DeletePolicy",
+      "iam:DeletePolicyVersion",
+      "iam:SetDefaultPolicyVersion",
+    ]
+    resources = [
+      "arn:${local.partition}:iam::${local.account_id}:role/preview-pr-*",
+      aws_iam_policy.preview_role_boundary.arn,
+    ]
   }
 
   statement {
@@ -415,4 +446,41 @@ module "github_oidc_role" {
   allow_pull_requests        = false
   inline_policy_json         = data.aws_iam_policy_document.preview_deployer.json
   tags                       = var.tags
+}
+
+data "aws_iam_policy_document" "preview_role_boundary" {
+  statement {
+    sid       = "AllowEcrAuthorizationToken"
+    effect    = "Allow"
+    actions   = ["ecr:GetAuthorizationToken"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid    = "AllowPreviewEcrPull"
+    effect = "Allow"
+    actions = [
+      "ecr:BatchCheckLayerAvailability",
+      "ecr:GetDownloadUrlForLayer",
+      "ecr:BatchGetImage",
+    ]
+    resources = ["arn:${local.partition}:ecr:${local.region}:${local.account_id}:repository/preview-pr-*"]
+  }
+
+  statement {
+    sid    = "AllowPreviewCloudWatchLogs"
+    effect = "Allow"
+    actions = [
+      "logs:CreateLogStream",
+      "logs:PutLogEvents",
+    ]
+    resources = ["arn:${local.partition}:logs:${local.region}:${local.account_id}:log-group:/ecs/preview-pr-*:*"]
+  }
+}
+
+resource "aws_iam_policy" "preview_role_boundary" {
+  name        = "preview-role-permissions-boundary"
+  description = "Mandatory IAM Permissions Boundary capping all preview-pr-* IAM roles to scoped ECR pull and CloudWatch Logs (ADR-0017)."
+  policy      = data.aws_iam_policy_document.preview_role_boundary.json
+  tags        = var.tags
 }

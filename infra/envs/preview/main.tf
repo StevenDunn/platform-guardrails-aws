@@ -84,5 +84,6 @@ module "ecs_fargate" {
   enable_container_insights = false
   enable_execute_command    = false
   ecr_repository_arns       = [module.ecr_repo.repository_arn]
+  permissions_boundary_arn  = var.preview_role_permissions_boundary_arn
   tags                      = local.effective_tags
 }

@@ -220,3 +220,22 @@ def test_preview_janitor_classifies_active_and_stale_states() -> None:
     assert "**Stale previews identified:** `4`" in summary
     assert "`#13`" in summary
     assert "`ttl_expired`" in summary
+
+
+def test_preview_bootstrap_enforces_iam_permissions_boundary() -> None:
+    bootstrap_main = (PREVIEW_BOOTSTRAP_DIR / "main.tf").read_text(encoding="utf-8")
+    bootstrap_outputs = (PREVIEW_BOOTSTRAP_DIR / "outputs.tf").read_text(encoding="utf-8")
+    ecs_main = (REPO_ROOT / "infra" / "modules" / "guarded-ecs-fargate" / "main.tf").read_text(encoding="utf-8")
+    preview_main = (PREVIEW_ENV_DIR / "main.tf").read_text(encoding="utf-8")
+
+    assert 'resource "aws_iam_policy" "preview_role_boundary"' in bootstrap_main
+    assert 'sid    = "CreatePreviewIamRolesWithBoundary"' in bootstrap_main
+    assert 'variable = "iam:PermissionsBoundary"' in bootstrap_main
+    assert "values   = [aws_iam_policy.preview_role_boundary.arn]" in bootstrap_main
+    assert 'sid    = "DenyPreviewBoundaryTampering"' in bootstrap_main
+    assert '"iam:DeleteRolePermissionsBoundary"' in bootstrap_main
+    assert '"iam:PutRolePermissionsBoundary"' in bootstrap_main
+    assert 'output "preview_role_permissions_boundary_arn"' in bootstrap_outputs
+    assert ecs_main.count("permissions_boundary = var.permissions_boundary_arn") == 2
+    assert "permissions_boundary_arn  = var.preview_role_permissions_boundary_arn" in preview_main
+

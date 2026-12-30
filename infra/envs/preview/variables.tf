@@ -90,6 +90,12 @@ variable "desired_count" {
   }
 }
 
+variable "preview_role_permissions_boundary_arn" {
+  description = "Optional IAM Permissions Boundary policy ARN from preview-bootstrap attached to preview ECS IAM roles (ADR-0017)."
+  type        = string
+  default     = null
+}
+
 variable "tags" {
   description = "Additional tags applied to ephemeral preview resources."
   type        = map(string)
