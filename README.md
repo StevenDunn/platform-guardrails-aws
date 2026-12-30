@@ -87,7 +87,7 @@ See [`docs/SECURITY_CONTROLS.md`](docs/SECURITY_CONTROLS.md) for the complete ma
 │   └── adr/                         # Append-only Architecture Decision Records (see docs/adr/INDEX.md)
 ├── infra/
 │   ├── envs/                        # 8 root stacks: bootstrap, org, security, dev, staging, prod, preview-bootstrap, preview
-│   └── modules/                     # Reusable guarded Terraform modules + offline *.tftest.hcl suites
+│   └── modules/                     # Reusable guarded Terraform modules + offline *.tftest.hcl suites (auto-discovered by verify.py)
 ├── scripts/
 │   ├── verify.py                    # Single-command fail-closed deterministic verification gate (`--doctor`, `--scope`)
 │   └── ci/                          # Deterministic renderers & janitor planner for PR comments, drift & previews
