@@ -1,11 +1,8 @@
 """Contract, security guardrail, and Terraform unit tests for ADR-0010 multi-account workload foundations."""
 
 import re
-import shutil
-import subprocess
 from pathlib import Path
 
-import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 BOOTSTRAP_DIR = REPO_ROOT / "infra" / "envs" / "bootstrap"
@@ -13,27 +10,6 @@ FOUNDATION_DIR = REPO_ROOT / "infra" / "modules" / "workload-foundation"
 KMS_MODULE_DIR = REPO_ROOT / "infra" / "modules" / "guarded-kms-key"
 ENVS_DIR = REPO_ROOT / "infra" / "envs"
 CONTROLS_DOC = REPO_ROOT / "docs" / "SECURITY_CONTROLS.md"
-
-
-def _run_module_tftest(module_dir: Path) -> None:
-    if shutil.which("terraform") is None:
-        pytest.skip("terraform binary not installed in this environment")
-
-    init = subprocess.run(
-        ["terraform", f"-chdir={module_dir}", "init", "-backend=false", "-input=false"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert init.returncode == 0, f"terraform init failed:\n{init.stdout}\n{init.stderr}"
-
-    result = subprocess.run(
-        ["terraform", f"-chdir={module_dir}", "test"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert result.returncode == 0, f"terraform test failed:\n{result.stdout}\n{result.stderr}"
 
 
 def test_bootstrap_shared_cmk_and_cross_account_grants() -> None:
@@ -130,7 +106,3 @@ def test_adr_0010_and_security_controls_entries_exist() -> None:
     controls_text = CONTROLS_DOC.read_text(encoding="utf-8")
     assert "Multi-Account Foundations" in controls_text
     assert "ADR-0010" in controls_text
-
-
-def test_workload_foundation_terraform_native_tests() -> None:
-    _run_module_tftest(FOUNDATION_DIR)

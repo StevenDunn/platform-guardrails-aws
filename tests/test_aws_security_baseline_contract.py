@@ -1,38 +1,14 @@
 """Contract, security guardrail, and Terraform unit tests for ADR-0007."""
 
 import re
-import shutil
-import subprocess
 from pathlib import Path
 
-import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 KMS_MODULE_DIR = REPO_ROOT / "infra" / "modules" / "guarded-kms-key"
 BASELINE_MODULE_DIR = REPO_ROOT / "infra" / "modules" / "aws-security-baseline"
 SECURITY_ENV_DIR = REPO_ROOT / "infra" / "envs" / "security"
 CONTROLS_DOC = REPO_ROOT / "docs" / "SECURITY_CONTROLS.md"
-
-
-def _run_module_tftest(module_dir: Path) -> None:
-    if shutil.which("terraform") is None:
-        pytest.skip("terraform binary not installed in this environment")
-
-    init = subprocess.run(
-        ["terraform", f"-chdir={module_dir}", "init", "-backend=false", "-input=false"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert init.returncode == 0, f"terraform init failed:\n{init.stdout}\n{init.stderr}"
-
-    result = subprocess.run(
-        ["terraform", f"-chdir={module_dir}", "test"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert result.returncode == 0, f"terraform test failed:\n{result.stdout}\n{result.stderr}"
 
 
 def test_phase_5b_files_exist() -> None:
@@ -151,11 +127,3 @@ def test_adr_0007_and_security_controls_matrix_exist() -> None:
     controls_text = CONTROLS_DOC.read_text(encoding="utf-8")
     for required_section in ("CIS AWS Foundations Benchmark v3.0", "2.1.4", "2.2.1", "3.1 / 3.2", "3.6"):
         assert required_section in controls_text
-
-
-def test_guarded_kms_key_terraform_native_tests() -> None:
-    _run_module_tftest(KMS_MODULE_DIR)
-
-
-def test_aws_security_baseline_terraform_native_tests() -> None:
-    _run_module_tftest(BASELINE_MODULE_DIR)

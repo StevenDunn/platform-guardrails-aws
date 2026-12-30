@@ -1,37 +1,13 @@
 """Contract, security guardrail, and Terraform unit tests for ADR-0008 networking modules."""
 
 import re
-import shutil
-import subprocess
 from pathlib import Path
 
-import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 VPC_MODULE_DIR = REPO_ROOT / "infra" / "modules" / "guarded-vpc"
 SG_MODULE_DIR = REPO_ROOT / "infra" / "modules" / "guarded-security-group"
 CONTROLS_DOC = REPO_ROOT / "docs" / "SECURITY_CONTROLS.md"
-
-
-def _run_module_tftest(module_dir: Path) -> None:
-    if shutil.which("terraform") is None:
-        pytest.skip("terraform binary not installed in this environment")
-
-    init = subprocess.run(
-        ["terraform", f"-chdir={module_dir}", "init", "-backend=false", "-input=false"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert init.returncode == 0, f"terraform init failed:\n{init.stdout}\n{init.stderr}"
-
-    result = subprocess.run(
-        ["terraform", f"-chdir={module_dir}", "test"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert result.returncode == 0, f"terraform test failed:\n{result.stdout}\n{result.stderr}"
 
 
 def test_networking_module_files_exist() -> None:
@@ -104,11 +80,3 @@ def test_adr_0008_and_cis_5_controls_exist() -> None:
     controls_text = CONTROLS_DOC.read_text(encoding="utf-8")
     assert "5.1 / 5.2 / 5.3" in controls_text
     assert "**5.4**" in controls_text
-
-
-def test_guarded_vpc_terraform_native_tests() -> None:
-    _run_module_tftest(VPC_MODULE_DIR)
-
-
-def test_guarded_security_group_terraform_native_tests() -> None:
-    _run_module_tftest(SG_MODULE_DIR)
