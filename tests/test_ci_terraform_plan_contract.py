@@ -45,8 +45,8 @@ def test_ci_terraform_plan_workflow_triggers_and_security_controls() -> None:
     assert "cancel-in-progress: false" in workflow
 
     # OIDC auth + Terraform 1.10 + single-hop S3 backend init + read-only plan + step summary
-    assert "aws-actions/configure-aws-credentials@v6.3.3" in workflow
-    assert "hashicorp/setup-terraform@v4" in workflow
+    assert "aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739" in workflow
+    assert "hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e" in workflow
     assert 'terraform_version: "~1.10"' in workflow
     assert "terraform_wrapper: false" in workflow
     assert "${{ vars.AWS_OIDC_ROLE_ARN }}" in workflow
