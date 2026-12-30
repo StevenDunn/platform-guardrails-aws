@@ -125,3 +125,14 @@ def test_adr_0006_exists_and_is_indexed() -> None:
 
     assert (adr_dir / adr_file).is_file(), f"missing {adr_file}"
     assert adr_file in index_text, f"{adr_file} not linked in docs/adr/INDEX.md"
+
+
+def test_scp_protects_access_analyzer_and_config_recorders() -> None:
+    scp_main = (SCP_MODULE_DIR / "main.tf").read_text(encoding="utf-8")
+    for action in (
+        '"access-analyzer:DeleteAnalyzer"',
+        '"config:StopConfigurationRecorder"',
+        '"config:DeleteConfigurationRecorder"',
+    ):
+        assert action in scp_main, f"ProtectSecurityBaselineControls SCP missing {action}"
+

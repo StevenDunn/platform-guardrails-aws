@@ -44,6 +44,8 @@ data "aws_iam_policy_document" "protect_security_baseline_controls" {
       "cloudtrail:StopLogging",
       "cloudtrail:DeleteTrail",
       "access-analyzer:DeleteAnalyzer",
+      "config:StopConfigurationRecorder",
+      "config:DeleteConfigurationRecorder",
       "guardduty:DeleteDetector",
       "guardduty:DisassociateFromMasterAccount",
       "securityhub:DisableSecurityHub",
