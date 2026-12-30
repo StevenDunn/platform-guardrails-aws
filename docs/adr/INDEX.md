@@ -18,3 +18,4 @@
 | [ADR-0014](ADR-0014-guarded-aurora-alb-codedeploy.md) | Accepted | Guarded Aurora Serverless v2 PostgreSQL, Weighted ALB & CodeDeploy ECS Canary Modules | 2026-12-22 |
 | [ADR-0015](ADR-0015-app-scoped-deploy-oidc-role.md) | Accepted | Dedicated App-Scoped GitHub Actions Deploy OIDC Role | 2026-12-22 |
 | [ADR-0016](ADR-0016-ci-workflow-supply-chain-hygiene.md) | Accepted | CI Workflow Supply-Chain Hardening, Hygiene, and Opt-Out of Generic Starter `terraform.yml` | 2026-12-30 |
+| [ADR-0017](ADR-0017-preview-iam-permissions-boundary.md) | Accepted | Mandatory IAM Permissions Boundary for Ephemeral PR Preview Roles | 2026-12-30 |
