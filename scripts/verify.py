@@ -790,33 +790,6 @@ def run_doctor() -> int:
     return 0
 
 
-def discover_terraform_roots(infra_dir: Path) -> list[Path]:
-    """Discover standalone Terraform root directories under ``infra/`` (excluding ``modules/``)."""
-    if not infra_dir.exists():
-        return []
-
-    roots: list[Path] = []
-    if any(infra_dir.glob("*.tf")):
-        roots.append(infra_dir)
-
-    envs_dir = infra_dir / "envs"
-    if envs_dir.is_dir():
-        for env_dir in sorted(envs_dir.iterdir()):
-            if env_dir.is_dir() and not env_dir.name.startswith(".") and any(env_dir.glob("*.tf")):
-                roots.append(env_dir)
-
-    for child in sorted(infra_dir.iterdir()):
-        if (
-            child.is_dir()
-            and child.name not in {"envs", "modules"}
-            and not child.name.startswith(".")
-            and any(child.glob("*.tf"))
-        ):
-            roots.append(child)
-
-    return sorted(set(roots), key=lambda p: p.as_posix())
-
-
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     if args.doctor:
