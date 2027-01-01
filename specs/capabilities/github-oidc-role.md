@@ -15,7 +15,7 @@ Enable GitHub Actions workflows to authenticate to AWS using short-lived OIDC-fe
 | Resource / Data Source | Behavior |
 | :--- | :--- |
 | `aws_iam_openid_connect_provider.github` | Optional (`count = var.create_oidc_provider ? 1 : 0`). Registers `https://token.actions.githubusercontent.com` with audience `sts.amazonaws.com` and GitHub's official thumbprints. |
-| `data.aws_iam_policy_document.github_assume_role` | Trust policy allowing `sts:AssumeRoleWithWebIdentity` from the federated OIDC provider when `aud == "sts.amazonaws.com"` (`StringEquals`) and `sub` matches `local.effective_subs` (`StringLike`). |
+| `data.aws_iam_policy_document.github_assume_role` | Trust policy allowing `sts:AssumeRoleWithWebIdentity` from the federated OIDC provider when `aud == "sts.amazonaws.com"` (`StringEquals`) and `sub` matches `local.effective_subs` (`StringEquals` by default for literal claims; `StringLike` only when an explicit `*` or `?` wildcard is present). |
 | `aws_iam_role.this` | Creates the target IAM role with `max_session_duration` capped between `3600` and `43200` seconds (default `3600`). |
 | `aws_iam_role_policy_attachment.managed` | Attaches each ARN in `var.policy_arns` via `for_each = toset(var.policy_arns)`. |
 | `aws_iam_role_policy.inline` | Optional (`count = length(var.inline_policy_json) > 0 ? 1 : 0`). Attaches a single least-privilege inline JSON policy (`${var.role_name}-inline`). |
@@ -25,6 +25,7 @@ Enable GitHub Actions workflows to authenticate to AWS using short-lived OIDC-fe
   `repo:<github_org>@<github_org_id>/<github_repo>@<github_repo_id>:`
 - **Classic subjects (fallback):** When both IDs are omitted, the subject prefix is:
   `repo:<github_org>/<github_repo>:`
+- **Strict `StringEquals` default:** `token.actions.githubusercontent.com:sub` evaluates with `StringEquals` whenever all resolved `local.effective_subs` are literal claims (no `*` or `?`), falling back to `StringLike` only when an explicit wildcard pattern is provided in `allowed_subs`.
 - **Default allowed subjects (`local.default_subs`):**
   - `<prefix>ref:refs/heads/main`
   - `<prefix>pull_request`
