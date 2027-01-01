@@ -44,6 +44,8 @@ def test_oidc_module_security_invariants() -> None:
     assert 'variable = "token.actions.githubusercontent.com:aud"' in main_tf
     assert 'values   = ["sts.amazonaws.com"]' in main_tf
     assert 'variable = "token.actions.githubusercontent.com:sub"' in main_tf
+    assert "test     = local.sub_condition_test" in main_tf
+    assert '? "StringLike" : "StringEquals"' in main_tf
 
     # Immutable subject claim support (ADR-0002)
     assert "repo:${var.github_org}@${var.github_org_id}/${var.github_repo}@${var.github_repo_id}:" in main_tf
