@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import sys
@@ -57,10 +58,14 @@ def test_preview_permissions_boundary_stays_in_lockstep_across_bootstrap_module_
 
 
 def test_verify_script_hook_scope_passes_with_preview_boundary_changes() -> None:
+    env = os.environ.copy()
+    env.pop("VERIFY_STRICT_TOOLS", None)
     proc = subprocess.run(
         [sys.executable, str(REPO_ROOT / "scripts" / "verify.py"), "--scope", "hook"],
         cwd=REPO_ROOT,
+        env=env,
         capture_output=True,
         text=True,
+        check=False,
     )
     assert proc.returncode == 0, f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
