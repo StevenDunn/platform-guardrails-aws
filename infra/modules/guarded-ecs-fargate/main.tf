@@ -182,8 +182,9 @@ data "aws_iam_policy_document" "ecs_tasks_assume_role" {
 }
 
 resource "aws_iam_role" "execution" {
-  name               = "${var.name_prefix}-ecs-exec-role"
-  assume_role_policy = data.aws_iam_policy_document.ecs_tasks_assume_role.json
+  name                 = "${var.name_prefix}-ecs-exec-role"
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume_role.json
+  permissions_boundary = var.permissions_boundary_arn
 
   tags = merge(var.tags, {
     Name = "${var.name_prefix}-ecs-exec-role"
@@ -257,8 +258,9 @@ resource "aws_iam_role_policy" "execution" {
 }
 
 resource "aws_iam_role" "task" {
-  name               = "${var.name_prefix}-ecs-task-role"
-  assume_role_policy = data.aws_iam_policy_document.ecs_tasks_assume_role.json
+  name                 = "${var.name_prefix}-ecs-task-role"
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume_role.json
+  permissions_boundary = var.permissions_boundary_arn
 
   tags = merge(var.tags, {
     Name = "${var.name_prefix}-ecs-task-role"

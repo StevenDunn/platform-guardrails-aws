@@ -27,3 +27,8 @@ output "cloudtrail_bucket_id" {
   description = "ID of the preview account CloudTrail S3 bucket."
   value       = module.security_baseline.cloudtrail_bucket_id
 }
+
+output "preview_role_permissions_boundary_arn" {
+  description = "ARN of the mandatory IAM Permissions Boundary policy attached to all preview-pr-* IAM roles (ADR-0017)."
+  value       = aws_iam_policy.preview_role_boundary.arn
+}

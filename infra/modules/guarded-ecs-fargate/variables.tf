@@ -301,6 +301,17 @@ variable "task_role_inline_policy_json" {
   nullable    = false
 }
 
+variable "permissions_boundary_arn" {
+  description = "Optional IAM Permissions Boundary policy ARN attached to both the ECS execution and runtime task IAM roles (ADR-0017)."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.permissions_boundary_arn == null || can(regex("^arn:aws(-[a-z]+)?:iam::[0-9]{12}:policy/.+$", var.permissions_boundary_arn))
+    error_message = "permissions_boundary_arn must be null or a valid AWS IAM policy ARN."
+  }
+}
+
 variable "tags" {
   description = "Additional tags applied to all ECS, IAM, and CloudWatch Logs resources."
   type        = map(string)
