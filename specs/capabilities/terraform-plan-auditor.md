@@ -5,7 +5,7 @@
 - **Implementation:**
   - Progressive-disclosure AI skill: `skills/terraform-plan-auditor/SKILL.md`
   - Deterministic Python analyzer: `skills/terraform-plan-auditor/scripts/audit_plan.py`
-  - CI sticky PR integration: `.github/workflows/terraform-plan-dev.yml`, `scripts/ci/render_pr_summary.py`
+  - CI integrations: `.github/workflows/terraform-plan-dev.yml`, `scripts/ci/render_pr_summary.py`, `.github/workflows/preview-environment.yml`
 
 ## Purpose
 Provide both AI coding agents and GitHub Actions reviewers with a single deterministic, zero-dependency analyzer for resolved `terraform show -json <tfplan>` outputs — catching state-dependent destructive replacements, resolved overly broad security group CIDRs, IAM wildcard/trust escalations, S3/KMS/CloudTrail/EBS baseline regressions, and unexpected recurring paid AWS resources before merge or apply.
@@ -34,6 +34,9 @@ Provide both AI coding agents and GitHub Actions reviewers with a single determi
   - Feeds `$RUNNER_TEMP/plan-audit.json` into `scripts/ci/render_pr_summary.py`, populating the 4th **`Plan Risk Audit`** gate row and findings table inside the sticky PR comment.
   - Fails closed in `Enforce fail-closed gates` whenever `critical_count > 0`, while surfacing `HIGH`/`MEDIUM` findings for human review.
   - Purges `$RUNNER_TEMP/plan-audit.json` alongside `$RUNNER_TEMP/tfplan.binary` and `$RUNNER_TEMP/tfplan.json` in `if: always()`.
+- **Ephemeral Preview Integration (`.github/workflows/preview-environment.yml`):**
+  - Converts `${RUNNER_TEMP}/preview.tfplan` to `${RUNNER_TEMP}/preview.tfplan.json` via `terraform show -json` and runs `audit_plan.py --plan-json "${PLAN_JSON}" --format text --fail-on critical` strictly before `terraform apply`.
+  - Fails closed before mutating the `preview` account whenever any `CRITICAL` finding is detected, and purges `${RUNNER_TEMP}/preview.tfplan` and `${RUNNER_TEMP}/preview.tfplan.json` in `if: always()` without uploading artifacts.
 
 ## Security Invariants
 1. **Strictly read-only:** Never modifies AWS infrastructure or Terraform state.
