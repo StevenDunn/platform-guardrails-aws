@@ -36,7 +36,7 @@ Organization Root (DenyLeaveOrgAndRootUsage, ProtectSecurityBaselineControls)
 | Policy Name | Target(s) | Guardrail Enforced |
 | :--- | :--- | :--- |
 | `DenyLeaveOrgAndRootUsage` | Organization Root | Blocks `organizations:LeaveOrganization` and denies all actions (`*`) when `aws:PrincipalArn` matches `arn:aws:iam::*:root`. |
-| `ProtectSecurityBaselineControls` | Organization Root | Blocks disabling EBS default encryption, CloudTrail, Access Analyzer, GuardDuty, and Security Hub; blocks `s3:PutAccountPublicAccessBlock` for all principals except `arn:aws:iam::*:role/OrganizationAccountAccessRole`. |
+| `ProtectSecurityBaselineControls` | Organization Root | Blocks disabling EBS default encryption, CloudTrail, IAM Access Analyzer (`access-analyzer:DeleteAnalyzer`), AWS Config recorders (`config:StopConfigurationRecorder`, `config:DeleteConfigurationRecorder`), GuardDuty, and Security Hub; blocks `s3:PutAccountPublicAccessBlock` for all principals except `arn:aws:iam::*:role/OrganizationAccountAccessRole`. |
 | `RestrictAllowedRegions` | `Workloads`, `Sandbox` OUs | Denies non-global AWS actions outside `allowed_regions` (default `["us-east-1"]`) via `NotAction` global-service allowlist and `aws:RequestedRegion`. |
 | `SandboxCostAndScopeGuardrail` | `Sandbox` OU (`preview`) | Denies high-cost/out-of-scope services (`ec2:CreateNatGateway`, `rds:CreateDBInstance`, `rds:CreateDBCluster`, `eks:*`, `redshift:*`, `sagemaker:*`, `emr:*`). |
 
