@@ -380,3 +380,14 @@ def test_cli_exit_codes_formats_and_pr_summary_integration(tmp_path: Path) -> No
     assert "| **Plan Risk Audit** | Review (`0` critical, `0` high, `1` medium) |" in summary
     assert "### Plan Risk Audit Findings" in summary
     assert "`TPA-010`" in summary
+
+
+def test_preview_environment_workflow_enforces_plan_audit_before_apply() -> None:
+    preview_wf = (REPO_ROOT / ".github" / "workflows" / "preview-environment.yml").read_text(encoding="utf-8")
+    show_idx = preview_wf.index('show -json "${PLAN_FILE}" > "${PLAN_JSON}"')
+    audit_idx = preview_wf.index("skills/terraform-plan-auditor/scripts/audit_plan.py")
+    apply_idx = preview_wf.index("terraform -chdir=infra/envs/preview apply")
+    assert show_idx < audit_idx < apply_idx
+    assert "--fail-on critical" in preview_wf
+    assert '"${RUNNER_TEMP}/preview.tfplan.json"' in preview_wf
+
